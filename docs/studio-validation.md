@@ -6,7 +6,7 @@ extents have been checked. It no longer performs out-of-range pointer arithmetic
 scans one byte beyond fixed strings. BMP resource cleanup uses standard RAII.
 
 Fixed: hitbox table extent, controller table's incorrect bone-count multiplier,
-controller bone/slot/input indices, texture multiplication and the full palette,
+bone controller slots and controller input indices, texture multiplication and the full palette,
 skin multiplication and zero-count bypasses, triangle count termination and vertex/
 normal bounds. Additional checks cover bodypart zero divisors, bone parent cycles,
 sequence groups, all animation blends (including Counter-Strike's nine-way blends),
@@ -25,6 +25,15 @@ foot pivot table. Some custom Counter-Strike models store the event offset in
 the pivot count field, so interpreting it as a count rejects otherwise usable
 models. A caller that reads foot pivots must check the table bounds itself.
 Sequence event counts, offsets and records are still validated.
+
+The HLND engine and its game DLLs select attachments and body parts by index,
+and associate bones with controllers through each bone's controller slots.
+`CheckStudioModel` therefore ignores attachment and body part names and the
+controller record's reverse bone index. It also ignores sequence group labels
+and group zero's filename because group zero's animations reside in the main
+model. External sequence group filenames must contain a terminator. Consumers
+that use the ignored fields must validate them before use. HLND's independent
+render parser also checks body part names when importing geometry.
 
 The interface is published only through `EXPOSE_SINGLE_INTERFACE`, so callers resolve
 `UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION` through `CreateInterface`. Main-model-aware

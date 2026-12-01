@@ -47,7 +47,8 @@ void CheckTextureAssets(IUtilAssetsIntegrity& api)
     mutate(spr, sprite, 4, 3, "sprite version");
     mutate(spr, sprite, 8, 5, "sprite orientation");
     mutate(spr, sprite, 12, 4, "sprite texture format");
-    mutate(spr, sprite, 16, std::numeric_limits<float>::quiet_NaN(), "sprite radius");
+    SetAssetField(sprite, 16, std::numeric_limits<float>::quiet_NaN());
+    check(spr, sprite, true, "unused sprite radius ignored");
     mutate(spr, sprite, 20, 0, "sprite width");
     mutate(spr, sprite, 24, -1, "sprite height");
     mutate(spr, sprite, 28, INT_MAX, "sprite frame count");

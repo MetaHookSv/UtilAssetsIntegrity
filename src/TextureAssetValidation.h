@@ -137,7 +137,7 @@ inline Reason Sprite(const void* buffer, size_t size, UtilAssetsIntegrityCheckRe
         return Fail(result, "Expected version 2 sprite", Reason::InvalidFormat);
     if (header.orientation < 0 || header.orientation > 4 || header.textureFormat < 0 || header.textureFormat > 3 || header.syncType < 0 || header.syncType > 1)
         return Fail(result, "Invalid sprite render or sync type", Reason::InvalidFormat);
-    if (header.width <= 0 || header.height <= 0 || !std::isfinite(header.beamLength) || !std::isfinite(header.radius))
+    if (header.width <= 0 || header.height <= 0 || !std::isfinite(header.beamLength))
         return Fail(result, "Invalid sprite bounds", Reason::InvalidFormat);
     const auto frames = header.frames;
     const auto colors = Read<uint16_t>(p + sizeof(header));

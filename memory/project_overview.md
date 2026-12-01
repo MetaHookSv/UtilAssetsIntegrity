@@ -44,10 +44,10 @@ by the visible leaves).
 
 The remainder of this note is the **historical initial-migration snapshot**. Its
 statements about preserved buggy behavior, missing validation and byte-identical
-sources describe that snapshot, not the current implementation. In particular, a
-controller's `bone` is bounded by `numbones`; a bone's controller slot is bounded by
-`numbonecontrollers`. The old note's suggestion to bound the former by controller
-count was incorrect.
+sources describe that snapshot, not the current implementation. The validator checks
+each bone's controller slots against `numbonecontrollers` and ignores the unused
+reverse bone index in the controller record. Sprite validation ignores the disk
+header's bounding radius because HLND computes sprite bounds from width and height.
 
 ## Historical initial-migration snapshot
 
