@@ -508,11 +508,8 @@ private:
                 return Bad("invalid sequence fields");
             }
 
-            if (!Table(seq.eventindex, seq.numevents, sizeof(mstudioevent_t), MAXSTUDIOEVENTS) ||
-                !Table(seq.pivotindex, seq.numpivots, sizeof(mstudiopivot_t), MAXSTUDIOPIVOTS))
-            {
+            if (!Table(seq.eventindex, seq.numevents, sizeof(mstudioevent_t), MAXSTUDIOEVENTS))
                 return false;
-            }
 
             for (int j = 0; j < seq.numevents; ++j)
             {

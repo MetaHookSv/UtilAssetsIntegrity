@@ -108,6 +108,18 @@ void CheckStudioRegressions(IUtilAssetsIntegrity& api)
     {
         auto file     = valid;
         auto seq      = file.Read<mstudioseqdesc_t>(file.header.seqindex);
+        seq.numpivots = seq.eventindex = file.header.texturedataindex;
+        seq.pivotindex                 = file.header.length;
+        file.Write(file.header.seqindex, seq);
+        Expect(Reason::OK, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "unused foot pivot fields ignored");
+
+        seq.numevents = 1;
+        file.Write(file.header.seqindex, seq);
+        Expect(Reason::OutOfBound, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "event table outside kept structure");
+    }
+    {
+        auto file     = valid;
+        auto seq      = file.Read<mstudioseqdesc_t>(file.header.seqindex);
         seq.numblends = 9;
         seq.animindex = file.AppendStructure(std::array<mstudioanim_t, 9>{});
         file.Write(file.header.seqindex, seq);

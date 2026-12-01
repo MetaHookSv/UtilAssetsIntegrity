@@ -19,6 +19,13 @@ not rejected merely for exceeding that cache capacity. Cache accesses need their
 own bounds checks in the caller. The earlier 32-texture restriction was incorrect
 and has been withdrawn.
 
+`CheckStudioModel` ignores the sequence foot pivot fields (`numpivots` and
+`pivotindex`). The HLND engine and its Counter-Strike game DLLs never read the
+foot pivot table. Some custom Counter-Strike models store the event offset in
+the pivot count field, so interpreting it as a count rejects otherwise usable
+models. A caller that reads foot pivots must check the table bounds itself.
+Sequence event counts, offsets and records are still validated.
+
 The interface is published only through `EXPOSE_SINGLE_INTERFACE`, so callers resolve
 `UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION` through `CreateInterface`. Main-model-aware
 sequence validation is the `CheckStudioSequenceGroup()` interface method, appended
