@@ -293,12 +293,8 @@ private:
         for (int i = 0; i < h.numbonecontrollers; ++i)
         {
             const auto c = Record<mstudiobonecontroller_t>(h.bonecontrollerindex, i);
-            if ((c.bone != -1 && !Index(c.bone, h.numbones)) ||
-                c.index < 0 ||
-                c.index > 4)
-            {
-                return Bad("controller bone or input index out of range");
-            }
+            if (c.index < 0 || c.index > 4)
+                return Bad("controller input index out of range");
         }
 
         for (int i = 0; i < h.numbones; ++i)
@@ -375,8 +371,8 @@ private:
         for (int i = 0; i < h.numbodyparts; ++i)
         {
             const auto body = Record<mstudiobodyparts_t>(h.bodypartindex, i);
-            if (!Name(body.name) || body.base <= 0 || body.nummodels <= 0)
-                return Bad("bodypart has invalid name or divisor");
+            if (body.base <= 0 || body.nummodels <= 0)
+                return Bad("invalid bodypart divisor or model count");
 
             if (!Table(body.modelindex, body.nummodels, sizeof(mstudiomodel_t), SubmodelsLimit))
                 return false;
@@ -485,11 +481,11 @@ private:
         if ((h.numbones || h.numbodyparts) && !h.numseq)
             return Bad("geometry model has no sequence");
 
-        for (int i = 0; i < h.numseqgroups; ++i)
+        for (int i = 1; i < h.numseqgroups; ++i)
         {
             const auto group = Record<mstudioseqgroup_t>(h.seqgroupindex, i);
-            if (!Name(group.name) || !Name(group.label))
-                return Bad("unterminated sequence group name");
+            if (!Name(group.name))
+                return Bad("unterminated external sequence group filename");
         }
 
         for (int i = 0; i < h.numseq; ++i)
@@ -508,11 +504,8 @@ private:
                 return Bad("invalid sequence fields");
             }
 
-            if (!Table(seq.eventindex, seq.numevents, sizeof(mstudioevent_t), MAXSTUDIOEVENTS) ||
-                !Table(seq.pivotindex, seq.numpivots, sizeof(mstudiopivot_t), MAXSTUDIOPIVOTS))
-            {
+            if (!Table(seq.eventindex, seq.numevents, sizeof(mstudioevent_t), MAXSTUDIOEVENTS))
                 return false;
-            }
 
             for (int j = 0; j < seq.numevents; ++j)
             {
@@ -555,8 +548,8 @@ private:
         for (int i = 0; i < h.numattachments; ++i)
         {
             const auto attachment = Record<mstudioattachment_t>(h.attachmentindex, i);
-            if (!Name(attachment.name) || !Index(attachment.bone, h.numbones))
-                return Bad("invalid attachment name or bone");
+            if (!Index(attachment.bone, h.numbones))
+                return Bad("attachment bone out of range");
         }
 
         return true;

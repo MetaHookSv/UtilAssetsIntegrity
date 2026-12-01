@@ -106,6 +106,47 @@ void CheckStudioRegressions(IUtilAssetsIntegrity& api)
     auto valid   = StudioFixture{};
     Expect(Reason::OK, api.CheckStudioModel(valid.bytes.data(), valid.bytes.size(), nullptr), "complete model");
     {
+        auto file = valid;
+        auto body = file.Read<mstudiobodyparts_t>(file.header.bodypartindex);
+        std::memset(body.name, 'b', sizeof(body.name));
+        file.Write(file.header.bodypartindex, body);
+
+        mstudioattachment_t attachment{};
+        std::memset(attachment.name, 'a', sizeof(attachment.name));
+        file.header.numattachments  = 1;
+        file.header.attachmentindex = file.AppendStructure(attachment);
+
+        mstudiobonecontroller_t controller{};
+        controller.bone                 = file.header.numbones;
+        file.header.numbonecontrollers  = 1;
+        file.header.bonecontrollerindex = file.AppendStructure(controller);
+
+        std::array<mstudioseqgroup_t, 2> groups{};
+        for (auto& group : groups)
+            std::memset(group.label, 'l', sizeof(group.label));
+        std::memset(groups[0].name, 'n', sizeof(groups[0].name));
+        file.header.numseqgroups  = static_cast<int>(groups.size());
+        file.header.seqgroupindex = file.AppendStructure(groups);
+        file.Finish();
+        Expect(Reason::OK, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "unused Studio metadata ignored");
+
+        std::memset(groups[1].name, 'n', sizeof(groups[1].name));
+        file.Write(file.header.seqgroupindex, groups);
+        Expect(Reason::OutOfBound, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "external sequence group filename requires a terminator");
+    }
+    {
+        auto file     = valid;
+        auto seq      = file.Read<mstudioseqdesc_t>(file.header.seqindex);
+        seq.numpivots = seq.eventindex = file.header.texturedataindex;
+        seq.pivotindex                 = file.header.length;
+        file.Write(file.header.seqindex, seq);
+        Expect(Reason::OK, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "unused foot pivot fields ignored");
+
+        seq.numevents = 1;
+        file.Write(file.header.seqindex, seq);
+        Expect(Reason::OutOfBound, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr), "event table outside kept structure");
+    }
+    {
         auto file     = valid;
         auto seq      = file.Read<mstudioseqdesc_t>(file.header.seqindex);
         seq.numblends = 9;
