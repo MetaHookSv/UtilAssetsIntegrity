@@ -456,6 +456,40 @@ void CheckBSPs(IUtilAssetsIntegrity& api)
         expect(Reason::OK, f, "BSP large special surface has no lightmap");
     }
     {
+        //SvEngine rounds projected texture coordinates to float before luxel alignment, just as GoldSrc does.
+        //At +/-512 a sub-half-ULP double residual (2^-16) must not spill across a 16-texel boundary into 6x5 luxels.
+        constexpr float  scale          = 4.0f;
+        constexpr float  subUlpScale    = 1.0f / 1048576.0f; // 16 * 2^-20 = 2^-16 < half-ULP(512.0f) = 2^-15
+        constexpr float  baseOffset     = 448.0f;
+        constexpr size_t fiveByFiveData = 5 * 5 * 3;
+
+        F    neg;
+        auto negTexInfo       = neg.Get<F::TexInfo>(F::TexInfos);
+        negTexInfo.vecs[0][0] = -(scale + subUlpScale);
+        negTexInfo.vecs[0][3] = -baseOffset;
+        negTexInfo.vecs[1][1] = scale;
+        neg.Set(F::TexInfos, negTexInfo);
+        neg.lumps[F::Lighting].assign(fiveByFiveData, 0);
+        const auto negFile = neg.Build();
+        Expect(Reason::OK, api.CheckBSP(negFile.data(), negFile.size(), Layout::GoldSrc, &result, true), "SvEngine negative boundary rounds to float for floor");
+        neg.lumps[F::Lighting].pop_back();
+        const auto negShort = neg.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(negShort.data(), negShort.size(), Layout::GoldSrc, &result, true), "SvEngine truncated 5x5 lighting still rejected");
+
+        F    pos;
+        auto posTexInfo       = pos.Get<F::TexInfo>(F::TexInfos);
+        posTexInfo.vecs[0][0] = scale + subUlpScale;
+        posTexInfo.vecs[0][3] = baseOffset;
+        posTexInfo.vecs[1][1] = scale;
+        pos.Set(F::TexInfos, posTexInfo);
+        pos.lumps[F::Lighting].assign(fiveByFiveData, 0);
+        const auto posFile = pos.Build();
+        Expect(Reason::OK, api.CheckBSP(posFile.data(), posFile.size(), Layout::GoldSrc, &result, true), "SvEngine positive boundary rounds to float for ceil");
+        pos.lumps[F::Lighting].pop_back();
+        const auto posShort = pos.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(posShort.data(), posShort.size(), Layout::GoldSrc, &result, true), "SvEngine truncated positive 5x5 lighting still rejected");
+    }
+    {
         //A missing texture clears a special face's flags, so its light samples can be read.
         F    f;
         auto texInfo  = f.Get<F::TexInfo>(F::TexInfos);
