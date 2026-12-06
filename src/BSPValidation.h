@@ -138,9 +138,9 @@ private:
     static constexpr int MaxSurfaceExtent         = 512;
     static constexpr int SvEngineMaxSurfaceExtent = 1024;
     //CalcSurfaceExtents' starting extremes, kept as its floats.
-    static constexpr float  ExtentsInitialMin    = 999999.0f;
-    static constexpr float  ExtentsInitialMax    = -99999.0f;
-    static constexpr double SvEngineExtentsBound = 2147483648.0;
+    static constexpr float ExtentsInitialMin    = 999999.0f;
+    static constexpr float ExtentsInitialMax    = -99999.0f;
+    static constexpr float SvEngineExtentsBound = 2147483648.0f;
     //Texture coordinates beyond this make floor(coordinate / 16) overflow int.
     static constexpr double MaxTextureCoordinate = 268435456.0;
     //Mod_SetParent, the hull traces and the light point recurse once per level; stock maps stay far below this.
@@ -349,12 +349,10 @@ private:
     //CalcSurfaceExtents, which keeps texturemins and extents as shorts.
     bool FaceExtents(size_t face, size_t texInfo, std::int16_t (&extents)[TextureAxes])
     {
-        double mins[TextureAxes] = {
-            m_bIsSvEngine ? SvEngineExtentsBound : static_cast<double>(ExtentsInitialMin),
-            m_bIsSvEngine ? SvEngineExtentsBound : static_cast<double>(ExtentsInitialMin)};
-        double maxs[TextureAxes] = {
-            m_bIsSvEngine ? -SvEngineExtentsBound : static_cast<double>(ExtentsInitialMax),
-            m_bIsSvEngine ? -SvEngineExtentsBound : static_cast<double>(ExtentsInitialMax)};
+        const float initialMin        = m_bIsSvEngine ? SvEngineExtentsBound : ExtentsInitialMin;
+        const float initialMax        = m_bIsSvEngine ? -SvEngineExtentsBound : ExtentsInitialMax;
+        float       mins[TextureAxes] = {initialMin, initialMin};
+        float       maxs[TextureAxes] = {initialMax, initialMax};
 
         const auto firstEdge = ReadInt32(face + FaceFirstEdgeOffset);
         const auto edgeCount = ReadInt16(face + FaceEdgeCountOffset);
@@ -377,7 +375,8 @@ private:
                 if (!(std::fabs(value) <= MaxTextureCoordinate))
                     return Bad("texture coordinate out of range", Reason::InvalidFormat);
 
-                const double coordinate = m_bIsSvEngine ? value : static_cast<double>(static_cast<float>(value));
+                //Both GoldSrc and SvEngine store the texture coordinate extremes as floats before luxel alignment.
+                const auto coordinate = static_cast<float>(value);
                 if (coordinate < mins[axis])
                     mins[axis] = coordinate;
                 if (coordinate > maxs[axis])
