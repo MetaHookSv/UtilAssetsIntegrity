@@ -46,8 +46,14 @@ values are unsigned. Every range is checked without overflow.
   extremes and its shorts. A face without `TEX_SPECIAL` may not exceed 512 texels.
   Unless the light offset is `-1`, it is not negative, and its samples (one 3-byte
   luxel per 16 texels plus one, per style before the first 255) lie inside the lighting
-  lump. Only special faces over 512 are exempt: a missing texture clears a special
-  face's flags, after which its samples are read. Without a lighting lump the engine's
+  lump. Two kinds of face are exempt, as the engine never reads their samples. Special
+  faces over 512 are one: a missing texture clears a special face's flags, after which
+  `CalcSurfaceExtents` errors on them. Faces the engine draws tiled are the other: a
+  `sky` or `scroll` texture, or a texture that is not turbulent (`!`, `laser`, `water`)
+  and whose texture info has `TEX_SPECIAL`, when the file embeds that texture. A WAD
+  texture may be missing, which clears the flags, so its faces are checked. An engine
+  with `r_wadtextures 1` reads embedded textures from the WADs too, and guards the
+  faces of the ones it does not find itself. Without a lighting lump the engine's
   samples are its null lighting data plus the offset, so only offset 0 is accepted
   (the unlit `cz_worldmap.bsp` gives every face 0).
 - Mark surfaces reference faces.

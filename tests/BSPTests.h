@@ -490,13 +490,47 @@ void CheckBSPs(IUtilAssetsIntegrity& api)
         Expect(Reason::OutOfBound, api.CheckBSP(posShort.data(), posShort.size(), Layout::GoldSrc, &result, true), "SvEngine truncated positive 5x5 lighting still rejected");
     }
     {
-        //A missing texture clears a special face's flags, so its light samples can be read.
+        //An embedded texture loads, so a special face is drawn tiled and its light samples are never read.
         F    f;
         auto texInfo  = f.Get<F::TexInfo>(F::TexInfos);
         texInfo.flags = 1;
         f.Set(F::TexInfos, texInfo);
         f.lumps[F::Lighting].pop_back();
-        expect(Reason::OutOfBound, f, "BSP small special surface light samples");
+        expect(Reason::OK, f, "BSP small special surface with an embedded texture");
+
+        //A WAD texture may be missing, which clears the face's flags, so its light samples can be read.
+        auto miptex          = f.Get<F::Miptex>(F::Textures, 0, F::MiptexOffset);
+        auto wadMiptex       = miptex;
+        wadMiptex.offsets[0] = 0;
+        f.Set(F::Textures, wadMiptex, 0, F::MiptexOffset);
+        expect(Reason::OutOfBound, f, "BSP small special surface with a WAD texture");
+        f.Set(F::Textures, miptex, 0, F::MiptexOffset);
+
+        f.Set(F::Textures, std::int32_t{-1}, 1);
+        expect(Reason::OutOfBound, f, "BSP small special surface with an absent miptex");
+        f.Set(F::Textures, static_cast<std::int32_t>(F::MiptexOffset), 1);
+
+        //Turbulent faces are not drawn tiled, even when special.
+        const auto rename = [&](const char* name) {
+            auto renamed = miptex;
+            std::memset(renamed.name, 0, sizeof(renamed.name));
+            std::memcpy(renamed.name, name, std::strlen(name));
+            f.Set(F::Textures, renamed, 0, F::MiptexOffset);
+        };
+        rename("!fixture");
+        expect(Reason::OutOfBound, f, "BSP small special surface with a turbulent texture");
+        rename("WATERfixture");
+        expect(Reason::OutOfBound, f, "BSP small special surface with a water texture");
+
+        //Sky and scroll faces are drawn tiled without TEX_SPECIAL; the prefixes are case sensitive.
+        texInfo.flags = 0;
+        f.Set(F::TexInfos, texInfo);
+        rename("skyfixture");
+        expect(Reason::OK, f, "BSP sky surface has no lightmap");
+        rename("scrollfixture");
+        expect(Reason::OK, f, "BSP scroll surface has no lightmap");
+        rename("SKYfixture");
+        expect(Reason::OutOfBound, f, "BSP upper case sky prefix light samples");
     }
 
     //Mark surfaces are unsigned.

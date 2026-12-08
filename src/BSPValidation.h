@@ -2,6 +2,7 @@
 
 #include "TextureAssetValidation.h"
 #include <UtilAssetsIntegrityBSPModel.h>
+#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -108,6 +109,7 @@ private:
     static constexpr size_t NodeFirstFaceOffset  = 20;
     static constexpr size_t NodeFaceCountOffset  = 22;
     static constexpr size_t ClipChildrenOffset   = 4;
+    static constexpr size_t MiptexPixelsOffset   = 24;
     static constexpr size_t TexInfoMiptexOffset  = 32;
     static constexpr size_t TexInfoFlagsOffset   = 36;
     static constexpr size_t FaceFirstEdgeOffset  = 4;
@@ -346,6 +348,49 @@ private:
         return true;
     }
 
+    //Q_strncmp, or Q_strncasecmp when bIgnoreCase, over the prefix: a miptex name need not be terminated.
+    static bool HasPrefix(const char* name, const char* prefix, bool bIgnoreCase)
+    {
+        for (; *prefix; ++name, ++prefix)
+        {
+            const auto nameChar   = static_cast<unsigned char>(*name);
+            const auto prefixChar = static_cast<unsigned char>(*prefix);
+            if (bIgnoreCase ? std::tolower(nameChar) != std::tolower(prefixChar) : nameChar != prefixChar)
+                return false;
+        }
+
+        return true;
+    }
+
+    //Mod_LoadFaces draws a face tiled, and RecursiveLightPoint and R_BuildLightMap never sample it, when its texture is
+    //sky or scroll, or is not turbulent and its texinfo has TEX_SPECIAL. Only a texture the file embeds surely loads: a
+    //WAD texture may be missing, which clears the face's flags. With r_wadtextures 1 the engine reads embedded textures
+    //from the WADs too, so a caller that allows it guards the faces of missing textures itself.
+    bool IsTiledFace(size_t texInfo) const
+    {
+        if (!m_Lengths[TextureLump])
+            return false;
+
+        const auto base   = m_Offsets[TextureLump];
+        const auto index  = static_cast<size_t>(ReadInt32(texInfo + TexInfoMiptexOffset));
+        const auto offset = ReadInt32(base + sizeof(std::int32_t) + index * sizeof(std::int32_t));
+        if (offset == AbsentOffset)
+            return false;
+
+        const auto miptex    = base + static_cast<size_t>(offset);
+        const bool bEmbedded = ReadInt32(miptex + MiptexPixelsOffset) != 0;
+        if (!bEmbedded)
+            return false;
+
+        const auto name = reinterpret_cast<const char*>(m_pData + miptex);
+        if (HasPrefix(name, "sky", false) || HasPrefix(name, "scroll", false))
+            return true;
+
+        const bool bTurbulent = name[0] == '!' || HasPrefix(name, "laser", true) || HasPrefix(name, "water", true);
+        const bool bSpecial   = (ReadInt32(texInfo + TexInfoFlagsOffset) & TexSpecial) != 0;
+        return bSpecial && !bTurbulent;
+    }
+
     //CalcSurfaceExtents, which keeps texturemins and extents as shorts.
     bool FaceExtents(size_t face, size_t texInfo, std::int16_t (&extents)[TextureAxes])
     {
@@ -443,9 +488,9 @@ private:
                 continue;
             }
 
-            //Large special faces are drawn tiled and never sampled. Any other face may be, by RecursiveLightPoint
-            //and R_BuildLightMap, even if it is special: a missing texture clears its flags.
-            if (bLarge)
+            //Large special faces are drawn tiled and never sampled: with a missing texture CalcSurfaceExtents errors
+            //on them. Any other face is sampled unless its texture surely makes it tiled.
+            if (bLarge || IsTiledFace(texInfo))
                 continue;
 
             const int luxelsS = (extents[0] >> 4) + 1;
