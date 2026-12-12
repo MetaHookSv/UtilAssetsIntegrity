@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <cstring>
 
-//A complete 64-byte disk model is required. Some maps append a marker with an opaque first word,
-//origin.z = 9999.0f (little endian), and every other field zero. Its first word is not a bound.
+//A complete 64-byte disk model is required. Markers can occur between inline models or at the end.
+//Each has an opaque first word, origin.z = 9999.0f (little endian), and every other field zero.
 inline bool UtilAssetsIntegrity_IsBSPModelMarker(const void* record, std::size_t index, std::size_t count)
 {
-    if (!index || index + 1 != count)
+    if (!index || index >= count)
         return false;
 
     constexpr std::size_t  originZ = 8 * sizeof(float);
