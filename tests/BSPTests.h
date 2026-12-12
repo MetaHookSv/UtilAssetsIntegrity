@@ -553,10 +553,22 @@ void CheckBSPs(IUtilAssetsIntegrity& api)
         marker.headNodes[1] = -1;
         f.Set(F::Models, marker, 1);
         expect(Reason::InvalidFormat, f, "BSP actual model still requires finite bounds");
+
         marker.headNodes[1] = 0;
+        marker.mins[0]      = F::Side;
         f.Set(F::Models, marker, 1);
-        f.Append(F::Models, F::Model{});
-        expect(Reason::InvalidFormat, f, "BSP marker must be last");
+        f.Append(F::Models, f.Get<F::Model>(F::Models));
+        expect(Reason::OK, f, "BSP marker before a model with faces");
+        f.Append(F::Models, marker);
+        expect(Reason::OK, f, "BSP markers on both sides of a model");
+
+        auto withFaces      = marker;
+        withFaces.faceCount = 1;
+        f.Set(F::Models, withFaces, 1);
+        expect(Reason::InvalidFormat, f, "BSP model with faces still requires ordered bounds");
+        f.Set(F::Models, marker, 1);
+        f.Set(F::Models, marker);
+        expect(Reason::InvalidFormat, f, "BSP world model cannot be a marker");
     }
     const auto model = [](F& f, void (*change)(F::Model&)) {
         auto value = f.Get<F::Model>(F::Models);
