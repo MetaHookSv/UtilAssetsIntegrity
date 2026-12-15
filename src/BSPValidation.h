@@ -502,6 +502,10 @@ private:
             while (styles < LightStyles && Read<std::uint8_t>(face + FaceStylesOffset + styles) != NoLightStyle)
                 ++styles;
 
+            //A face without styles has no samples. Its unused offset can lie past the lighting lump.
+            if (!styles)
+                continue;
+
             const auto samples = static_cast<size_t>(luxelsS) * static_cast<size_t>(luxelsT) * static_cast<size_t>(styles);
             if (!Range(static_cast<size_t>(lightOffset), samples, LightSample, lighting))
                 return Bad("light samples outside lighting");

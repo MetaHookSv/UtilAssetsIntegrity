@@ -46,7 +46,10 @@ values are unsigned. Every range is checked without overflow.
   extremes and its shorts. A face without `TEX_SPECIAL` may not exceed 512 texels.
   Unless the light offset is `-1`, it is not negative, and its samples (one 3-byte
   luxel per 16 texels plus one, per style before the first 255) lie inside the lighting
-  lump. Two kinds of face are exempt, as the engine never reads their samples. Special
+  lump. If the first style is 255, there are no samples. With lighting present, the
+  unused offset may then exceed the lump length. Callers must treat such faces as
+  having no samples before adding the offset to the lighting pointer.
+  Two other kinds of face are exempt, as the engine never reads their samples. Special
   faces over 512 are one: a missing texture clears a special face's flags, after which
   `CalcSurfaceExtents` errors on them. Faces the engine draws tiled are the other: a
   `sky` or `scroll` texture, or a texture that is not turbulent (`!`, `laser`, `water`)
