@@ -420,6 +420,15 @@ void CheckBSPs(IUtilAssetsIntegrity& api)
     }
     {
         F f;
+        face(f, [](F::Face& value) { value.lightOffset = F::LightBytes + 1; });
+        expect(Reason::OutOfBound, f, "BSP active style with light offset past lighting");
+        face(f, [](F::Face& value) { value.styles[0] = 255; });
+        expect(Reason::OK, f, "BSP unused light offset past lighting");
+        face(f, [](F::Face& value) { value.lightOffset = -2; });
+        expect(Reason::OutOfBound, f, "BSP invalid negative light offset without styles");
+    }
+    {
+        F f;
         f.lumps[F::Lighting].pop_back();
         expect(Reason::OutOfBound, f, "BSP light samples past lighting");
         f.lumps[F::Lighting].clear();
