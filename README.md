@@ -4,8 +4,8 @@ A Windows x86 utility DLL for checking GoldSrc StudioModel assets, BSP brush fil
 Originally part of [MetaHookSv](https://github.com/MetaHookSv/MetaHookSv/tree/main/PluginLibs/UtilAssetsIntegrity).
 
 The initial migration preserved the original behavior. Studio validation has since
-been hardened; see [the validation update](docs/studio-validation.md). It preserves the
-`CreateInterface("UtilAssetsIntegrityAPI_001", ...)` interface. See
+been hardened; see [the validation update](docs/studio-validation.md). The
+`UtilAssetsIntegrityAPI_001` interface retains its existing vtable slots and result layouts. See
 [中文说明](README.zh-CN.md) and [build details](docs/build.md).
 
 ## Build and test
@@ -64,6 +64,9 @@ using the interface and do not delete the instance.
   Shift) before an engine parses it: lump ranges, every cross-reference, light samples,
   visibility rows and the node graphs. `MaxLeafs` bounds the leaf count with the
   caller's PVS capacity. See [BSP validation](docs/bsp-validation.md).
+- `CheckAndNormalizeBSP` validates a writable copy and marks incomplete lightmaps on
+  non-turbulent special WAD faces as absent. Use the copy only on success. Deploy
+  the matching DLL when calling this method.
 - `Check8bitBMP` checks for FreeImage's indexed-color classification and applies
   `MaxWidth`, `MaxHeight` and `MaxSize` when a result object is supplied.
 - `MaxSize` is the decoded pixel count, not the input file size. All three limits

@@ -191,7 +191,7 @@ struct BSPFixture
     }
 };
 
-void CheckBSPLoading(IUtilAssetsIntegrity& api, IUtilAssetsIntegrityBSPLoader& loader)
+void CheckBSPLoading(IUtilAssetsIntegrity& api)
 {
     using F      = BSPFixture;
     using Reason = UtilAssetsIntegrityCheckReason;
@@ -223,14 +223,14 @@ void CheckBSPLoading(IUtilAssetsIntegrity& api, IUtilAssetsIntegrityBSPLoader& l
     {
         auto file = f.Build();
         Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "strict WAD lightmaps");
-        Expect(Reason::OK, loader.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "load WAD placeholders");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "load WAD placeholders");
         Check(file == normalized.Build(), "only incomplete WAD light offsets change");
         Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "normalized BSP passes strict validation");
     }
 
     const auto reject = [&](const F& fixture, const char* scenario) {
         auto file = fixture.Build();
-        Expect(Reason::OutOfBound, loader.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, true), scenario);
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, true), scenario);
     };
 
     //An otherwise unused entity lump must not alias a field the loader rewrites.
@@ -239,7 +239,7 @@ void CheckBSPLoading(IUtilAssetsIntegrity& api, IUtilAssetsIntegrityBSPLoader& l
     std::memcpy(alias.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
                 alias.data() + sizeof(std::int32_t) + F::Faces * entryBytes, entryBytes);
     const auto original = alias;
-    Expect(Reason::OutOfBound, loader.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, true), "overlapping WAD face lump");
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, true), "overlapping WAD face lump");
     Check(original == alias, "aliased faces remain untouched");
 
     F bad            = f;

@@ -122,13 +122,7 @@ public:
     {
         return TextureAssetValidation::Miptex(buf, bufSize, false, result);
     }
-};
 
-EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrity, IUtilAssetsIntegrity, UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION);
-
-class CUtilAssetsIntegrityBSPLoader : public IUtilAssetsIntegrityBSPLoader
-{
-public:
     UtilAssetsIntegrityCheckReason CheckAndNormalizeBSP(
         void*                               copy,
         size_t                              size,
@@ -140,4 +134,4 @@ public:
     }
 };
 
-EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrityBSPLoader, IUtilAssetsIntegrityBSPLoader, UTIL_ASSETS_INTEGRITY_BSP_LOADER_VERSION);
+EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrity, IUtilAssetsIntegrity, UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION);
