@@ -211,6 +211,10 @@ int wmain(int argc, wchar_t** argv)
         CheckSequenceGroups(library.handle, *api);
         CheckBmps(*api);
         CheckBSPs(*api);
+        auto loader = static_cast<IUtilAssetsIntegrityBSPLoader*>(factory(UTIL_ASSETS_INTEGRITY_BSP_LOADER_VERSION, nullptr));
+        if (!loader)
+            throw std::runtime_error("BSP loader is unavailable");
+        CheckBSPLoading(*api, *loader);
         CheckTextureAssets(*api);
         if (failures != 0)
             return 1;
