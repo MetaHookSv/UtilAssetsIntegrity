@@ -15,8 +15,8 @@ enlarged `MAX_MAP_*` capacities do not change it.
 
 ## Optional load copy
 
-Callers that can use a private writable copy may request `UtilAssetsIntegrityBSPLoader_001`
-from the same factory. `CheckAndNormalizeBSP` validates the complete file and sets
+`IUtilAssetsIntegrity::CheckAndNormalizeBSP` takes a private writable copy.
+It validates the complete file and sets
 `lightofs` to -1 for incomplete lightmaps on non-turbulent `TEX_SPECIAL` faces with
 an external WAD miptex. Some editors give these faces a single placeholder RGB
 sample. With the texture present the face is tiled. With it missing the engine
@@ -27,7 +27,11 @@ overlaps the header or any other lump.
 Keep the original bytes for checksums. Discard the copy on failure, as some offsets
 may already have changed. On success pass the checked bytes to both the engine
 and renderer, taking the renderer snapshot before the engine edits the file.
-The read-only `CheckBSP` contract and `UtilAssetsIntegrityAPI_001` are unchanged.
+
+The method follows `CheckMiptex` at the end of `IUtilAssetsIntegrity`. Existing
+slots, result layouts and the read-only `CheckBSP` contract are unchanged.
+The factory still uses `UtilAssetsIntegrityAPI_001`, so callers using the new
+method must deploy the matching DLL.
 
 ## Inputs
 
