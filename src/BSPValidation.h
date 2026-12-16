@@ -32,7 +32,7 @@ public:
             m_pResult->ReasonStr[0] = 0;
     }
 
-    Reason Check()
+    Reason Check(std::uint8_t* loadCopy = nullptr)
     {
         if (!m_pData || m_Size < HeaderBytes)
             return Fail("truncated header", Reason::SizeTooSmall);
@@ -56,7 +56,7 @@ public:
         if (!Geometry() ||
             !Textures() ||
             !TexInfos() ||
-            !Faces() ||
+            !Faces(loadCopy) ||
             !MarkSurfaces() ||
             !Models() ||
             !Nodes() ||
@@ -362,33 +362,54 @@ private:
         return true;
     }
 
-    //Mod_LoadFaces draws a face tiled, and RecursiveLightPoint and R_BuildLightMap never sample it, when its texture is
-    //sky or scroll, or is not turbulent and its texinfo has TEX_SPECIAL. Only a texture the file embeds surely loads: a
-    //WAD texture may be missing, which clears the face's flags. With r_wadtextures 1 the engine reads embedded textures
-    //from the WADs too, so a caller that allows it guards the faces of missing textures itself.
-    bool IsTiledFace(size_t texInfo) const
+    enum class Tiling
+    {
+        None,
+        Embedded,
+        SpecialWAD
+    };
+
+    //Only an embedded texture is known to load. An external special texture may be missing, in which case
+    //Mod_LoadTexinfo clears TEX_SPECIAL and the engine can read the lightmap.
+    Tiling FaceTiling(size_t texInfo) const
     {
         if (!m_Lengths[TextureLump])
-            return false;
+            return Tiling::None;
 
         const auto base   = m_Offsets[TextureLump];
         const auto index  = static_cast<size_t>(ReadInt32(texInfo + TexInfoMiptexOffset));
         const auto offset = ReadInt32(base + sizeof(std::int32_t) + index * sizeof(std::int32_t));
         if (offset == AbsentOffset)
-            return false;
+            return Tiling::None;
 
         const auto miptex    = base + static_cast<size_t>(offset);
         const bool bEmbedded = ReadInt32(miptex + MiptexPixelsOffset) != 0;
-        if (!bEmbedded)
-            return false;
-
-        const auto name = reinterpret_cast<const char*>(m_pData + miptex);
-        if (HasPrefix(name, "sky", false) || HasPrefix(name, "scroll", false))
-            return true;
+        const auto name      = reinterpret_cast<const char*>(m_pData + miptex);
+        if (bEmbedded && (HasPrefix(name, "sky", false) || HasPrefix(name, "scroll", false)))
+            return Tiling::Embedded;
 
         const bool bTurbulent = name[0] == '!' || HasPrefix(name, "laser", true) || HasPrefix(name, "water", true);
         const bool bSpecial   = (ReadInt32(texInfo + TexInfoFlagsOffset) & TexSpecial) != 0;
-        return bSpecial && !bTurbulent;
+        if (!bSpecial || bTurbulent)
+            return Tiling::None;
+
+        return bEmbedded ? Tiling::Embedded : Tiling::SpecialWAD;
+    }
+
+    //Lumps can overlap in an input file. Never patch bytes that also describe the header or another lump.
+    bool CanRewriteFaces() const
+    {
+        const auto start = m_Offsets[FaceLump];
+        const auto end   = start + m_Lengths[FaceLump];
+        if (start < HeaderBytes)
+            return false;
+
+        for (size_t i = 0; i < LumpCount; ++i)
+        {
+            if (i != FaceLump && m_Lengths[i] && start < m_Offsets[i] + m_Lengths[i] && m_Offsets[i] < end)
+                return false;
+        }
+        return true;
     }
 
     //CalcSurfaceExtents, which keeps texturemins and extents as shorts.
@@ -439,12 +460,13 @@ private:
         return true;
     }
 
-    bool Faces()
+    bool Faces(std::uint8_t* loadCopy)
     {
-        const auto planes    = Count(PlaneLump, PlaneBytes);
-        const auto texInfos  = Count(TexInfoLump, TexInfoBytes);
-        const auto surfEdges = Count(SurfEdgeLump, SurfEdgeBytes);
-        const auto lighting  = m_Lengths[LightingLump];
+        const bool canNormalize = loadCopy && CanRewriteFaces();
+        const auto planes       = Count(PlaneLump, PlaneBytes);
+        const auto texInfos     = Count(TexInfoLump, TexInfoBytes);
+        const auto surfEdges    = Count(SurfEdgeLump, SurfEdgeBytes);
+        const auto lighting     = m_Lengths[LightingLump];
 
         for (size_t i = 0; i < Count(FaceLump, FaceBytes); ++i)
         {
@@ -488,9 +510,11 @@ private:
                 continue;
             }
 
-            //Large special faces are drawn tiled and never sampled: with a missing texture CalcSurfaceExtents errors
-            //on them. Any other face is sampled unless its texture surely makes it tiled.
-            if (bLarge || IsTiledFace(texInfo))
+            //Keep the strict large-face exemption. On a load copy also normalize oversized WAD placeholders
+            //so a renderer with a higher extent limit sees the same absent samples.
+            const auto tiling       = FaceTiling(texInfo);
+            const bool normalizeWAD = canNormalize && tiling == Tiling::SpecialWAD;
+            if (tiling == Tiling::Embedded || (bLarge && !normalizeWAD))
                 continue;
 
             const int luxelsS = (extents[0] >> 4) + 1;
@@ -507,8 +531,15 @@ private:
                 continue;
 
             const auto samples = static_cast<size_t>(luxelsS) * static_cast<size_t>(luxelsT) * static_cast<size_t>(styles);
-            if (!Range(static_cast<size_t>(lightOffset), samples, LightSample, lighting))
+            if (Range(static_cast<size_t>(lightOffset), samples, LightSample, lighting))
+                continue;
+
+            if (!normalizeWAD)
                 return Bad("light samples outside lighting");
+
+            //A single placeholder luxel cannot back a full lightmap if the WAD texture is missing.
+            const std::int32_t absent = AbsentOffset;
+            std::memcpy(loadCopy + face + FaceLightOffset, &absent, sizeof(absent));
         }
 
         return true;

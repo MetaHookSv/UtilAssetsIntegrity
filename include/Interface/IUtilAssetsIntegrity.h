@@ -109,6 +109,21 @@ public:
     virtual UtilAssetsIntegrityCheckReason CheckMiptex(const void* buf, size_t bufSize, UtilAssetsIntegrityCheckResult* result)       = 0;
 };
 
+//Opt-in loading of maps with incomplete lightmaps on special WAD faces. Pass a private, writable copy.
+//Use the checked copy for all consumers on success and discard it on failure. CheckBSP remains read-only.
+class IUtilAssetsIntegrityBSPLoader : public IBaseInterface
+{
+public:
+    virtual UtilAssetsIntegrityCheckReason CheckAndNormalizeBSP(
+        void*                               copy,
+        size_t                              size,
+        UtilAssetsIntegrityBSPLayout        layout,
+        UtilAssetsIntegrityCheckResult_BSP* result,
+        bool                                bIsSvEngine) noexcept = 0;
+};
+
+#define UTIL_ASSETS_INTEGRITY_BSP_LOADER_VERSION "UtilAssetsIntegrityBSPLoader_001"
+
 //The interface is published only through EXPOSE_SINGLE_INTERFACE; callers resolve
 //UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION through CreateInterface.
 

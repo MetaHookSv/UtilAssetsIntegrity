@@ -125,3 +125,19 @@ public:
 };
 
 EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrity, IUtilAssetsIntegrity, UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION);
+
+class CUtilAssetsIntegrityBSPLoader : public IUtilAssetsIntegrityBSPLoader
+{
+public:
+    UtilAssetsIntegrityCheckReason CheckAndNormalizeBSP(
+        void*                               copy,
+        size_t                              size,
+        UtilAssetsIntegrityBSPLayout        layout,
+        UtilAssetsIntegrityCheckResult_BSP* result,
+        bool                                bIsSvEngine) noexcept override
+    {
+        return CBSPValidation(copy, size, layout, result, bIsSvEngine).Check(static_cast<std::uint8_t*>(copy));
+    }
+};
+
+EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrityBSPLoader, IUtilAssetsIntegrityBSPLoader, UTIL_ASSETS_INTEGRITY_BSP_LOADER_VERSION);

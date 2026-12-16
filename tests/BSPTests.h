@@ -191,6 +191,82 @@ struct BSPFixture
     }
 };
 
+void CheckBSPLoading(IUtilAssetsIntegrity& api, IUtilAssetsIntegrityBSPLoader& loader)
+{
+    using F      = BSPFixture;
+    using Reason = UtilAssetsIntegrityCheckReason;
+    using Layout = UtilAssetsIntegrityBSPLayout;
+
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 2;
+    F    f;
+    auto texInfo  = f.Get<F::TexInfo>(F::TexInfos);
+    texInfo.flags = 1;
+    f.Set(F::TexInfos, texInfo);
+    F::Miptex wad{"fixture", F::Side, F::Side, {}};
+    f.Set(F::Textures, wad, 0, F::MiptexOffset);
+
+    //Keep one complete lightmap, followed by two special faces with a single RGB placeholder each.
+    auto face = f.Get<F::Face>(F::Faces);
+    for (int i = 0; i < 2; ++i)
+    {
+        face.lightOffset = static_cast<std::int32_t>(f.lumps[F::Lighting].size());
+        f.Append(F::Faces, face);
+        f.lumps[F::Lighting].insert(f.lumps[F::Lighting].end(), 3, 255);
+    }
+    F normalized     = f;
+    face.lightOffset = -1;
+    normalized.Set(F::Faces, face, 1);
+    normalized.Set(F::Faces, face, 2);
+
+    for (bool sv : {false, true})
+    {
+        auto file = f.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "strict WAD lightmaps");
+        Expect(Reason::OK, loader.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "load WAD placeholders");
+        Check(file == normalized.Build(), "only incomplete WAD light offsets change");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "normalized BSP passes strict validation");
+    }
+
+    const auto reject = [&](const F& fixture, const char* scenario) {
+        auto file = fixture.Build();
+        Expect(Reason::OutOfBound, loader.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, true), scenario);
+    };
+
+    //An otherwise unused entity lump must not alias a field the loader rewrites.
+    auto             alias      = f.Build();
+    constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+    std::memcpy(alias.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                alias.data() + sizeof(std::int32_t) + F::Faces * entryBytes, entryBytes);
+    const auto original = alias;
+    Expect(Reason::OutOfBound, loader.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, true), "overlapping WAD face lump");
+    Check(original == alias, "aliased faces remain untouched");
+
+    F bad            = f;
+    face.lightOffset = -2;
+    bad.Set(F::Faces, face, 1);
+    reject(bad, "negative WAD light offset");
+    bad = f;
+    bad.Set(F::MarkSurfaces, std::uint16_t{3});
+    reject(bad, "normalization still checks later lumps");
+    bad           = f;
+    texInfo.flags = 0;
+    bad.Set(F::TexInfos, texInfo);
+    reject(bad, "truncated ordinary WAD lightmap");
+    bad = f;
+    bad.Set(F::Textures, std::int32_t{-1}, 1);
+    reject(bad, "missing miptex cannot establish a special WAD face");
+    for (const char* name : {"!fixture", "Waterfall", "LASER"})
+    {
+        F::Miptex turbulent{};
+        std::memcpy(turbulent.name, name, std::strlen(name));
+        turbulent.width = turbulent.height = F::Side;
+        bad                                = f;
+        bad.Set(F::Textures, turbulent, 0, F::MiptexOffset);
+        reject(bad, "truncated turbulent WAD lightmap");
+    }
+}
+
 void CheckBSPs(IUtilAssetsIntegrity& api)
 {
     using Reason = UtilAssetsIntegrityCheckReason;

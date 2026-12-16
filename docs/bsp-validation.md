@@ -13,6 +13,22 @@ records and terminate. Records are read at their fixed little-endian offsets, so
 validator includes neither an SDK's nor an engine's `bspfile.h`, and an engine's
 enlarged `MAX_MAP_*` capacities do not change it.
 
+## Optional load copy
+
+Callers that can use a private writable copy may request `UtilAssetsIntegrityBSPLoader_001`
+from the same factory. `CheckAndNormalizeBSP` validates the complete file and sets
+`lightofs` to -1 for incomplete lightmaps on non-turbulent `TEX_SPECIAL` faces with
+an external WAD miptex. Some editors give these faces a single placeholder RGB
+sample. With the texture present the face is tiled. With it missing the engine
+clears the flags, so an absent lightmap is required to avoid sampling past the lump.
+A missing miptex record cannot qualify. The loader never patches a face lump that
+overlaps the header or any other lump.
+
+Keep the original bytes for checksums. Discard the copy on failure, as some offsets
+may already have changed. On success pass the checked bytes to both the engine
+and renderer, taking the renderer snapshot before the engine edits the file.
+The read-only `CheckBSP` contract and `UtilAssetsIntegrityAPI_001` are unchanged.
+
 ## Inputs
 
 - `layout`: `UtilAssetsIntegrityBSPLayout::GoldSrc`, or `BlueShift` for Blue Shift's
