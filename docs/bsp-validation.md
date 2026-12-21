@@ -97,12 +97,13 @@ values are unsigned. Every range is checked without overflow.
   them from nodes, and mark surfaces in range. A visibility offset other than `-1`
   decodes a whole row as `CM_DecompressPVS` does: at least once, with every byte inside
   the visibility lump, until it reaches `(visleafs + 7) / 8` bytes for model 0's visible
-  leaves, the leaf count `Mod_SetupSubmodel` gives the world. Compilers write longer
-  rows (hlvis pads them to 64 leaves; the stock Opposing Force and many Counter-Strike
-  maps hold a bit for every leaf), and the engine does not clip the run of zeros that
-  crosses its row end, so a run may end anywhere up to the longer of those two rows.
-  Within `MaxLeafs`, that stays inside the caller's `MAX_MAP_LEAFS / 8` buffers; callers
-  that decode into rows sized by the visible leaves must clip the run. Without a
+  leaves, the leaf count `Mod_SetupSubmodel` gives the world. A final zero run may
+  extend to the longer of the visible row padded to 64 leaves (hlvis) and a row
+  covering every leaf (stock Opposing Force and many Counter-Strike maps).
+  In SvEngine mode the latter row may itself be padded to 64 leaves if it fits
+  `MaxLeafs` or the caller supplies no limit. For example, `opbt_7` stores 456 bytes
+  per row for 3,630 leaves although the engine needs only 322 bytes for 2,569
+  visible leaves. Callers decoding into shorter rows must clip the run. Without a
   visibility lump, as for lighting, only offset 0 is accepted, which the engine reads
   as seeing every leaf.
 - Clipnodes reference a plane and children clipnodes; negative children are contents.
