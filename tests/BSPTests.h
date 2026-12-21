@@ -794,6 +794,25 @@ void CheckBSPs(IUtilAssetsIntegrity& api)
         expect(Reason::OK, f, "BSP visibility run to the row of every leaf");
         f.lumps[F::Visibility] = {0, 14};
         expect(Reason::OutOfBound, f, "BSP visibility run past the row of every leaf");
+
+        //Sven Co-op's opbt_7 pads the row of all leaves to a multiple of 64 leaves.
+        constexpr std::uint8_t paddedBytes  = 16;
+        constexpr size_t       paddedLeaves = paddedBytes * CHAR_BIT;
+        f.lumps[F::Visibility]              = {0, paddedBytes};
+        auto padded                         = f.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(padded.data(), padded.size(), Layout::GoldSrc, &result, true), "SvEngine padded row exceeds caller capacity");
+        result.MaxLeafs = paddedLeaves;
+        expect(Reason::OutOfBound, f, "GoldSrc retains the unpadded all-leaf limit");
+        Expect(Reason::OK, api.CheckBSP(padded.data(), padded.size(), Layout::GoldSrc, &result, true), "SvEngine padded row of all leaves");
+        Expect(Reason::OK, api.CheckBSP(padded.data(), padded.size(), Layout::GoldSrc, nullptr, true), "SvEngine padded row without a capacity limit");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(padded.data(), padded.size(), Layout::GoldSrc, &result, true), "SvEngine load copy with padded visibility");
+        Check(padded == f.Build(), "loading preserves padded visibility");
+        f.lumps[F::Visibility] = {0, paddedBytes + 1};
+        const auto tooLong     = f.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(tooLong.data(), tooLong.size(), Layout::GoldSrc, nullptr, true), "SvEngine run past the padded row of all leaves");
+        f.lumps[F::Visibility] = {0};
+        const auto truncated   = f.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(truncated.data(), truncated.size(), Layout::GoldSrc, &result, true), "SvEngine truncated visibility run");
         result.MaxLeafs = 2;
     }
     {

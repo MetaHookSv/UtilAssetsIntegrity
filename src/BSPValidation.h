@@ -672,21 +672,38 @@ private:
         return true;
     }
 
+    static size_t PaddedVisibilityLeaves(size_t leaves)
+    {
+        constexpr size_t alignment = 64;
+        return (leaves + alignment - 1) & ~(alignment - 1);
+    }
+
+    size_t VisibilityRunBytes(size_t visibleLeaves, size_t leaves) const
+    {
+        //Sven Co-op maps such as opbt_7 pad the row covering every leaf to 64 leaves.
+        //Allow that extra padding only when the caller has room for the full row.
+        const auto paddedLeaves = PaddedVisibilityLeaves(leaves);
+        if (m_bIsSvEngine && (!m_pResult || paddedLeaves <= m_pResult->MaxLeafs))
+            return paddedLeaves / CHAR_BIT;
+
+        //hlvis pads the visible leaves. Stock Opposing Force and Counter-Strike maps
+        //can instead store a bit for every leaf without padding the entire set.
+        const auto paddedBytes = PaddedVisibilityLeaves(visibleLeaves) / CHAR_BIT;
+        const auto leafBytes   = (leaves + CHAR_BIT - 1) / CHAR_BIT;
+        return paddedBytes > leafBytes ? paddedBytes : leafBytes;
+    }
+
     bool Leaves()
     {
-        const auto marks = Count(MarkSurfaceLump, MarkSurfaceBytes);
-        //Mod_SetupSubmodel sets the world's leaf count to model 0's visible leaves, which sizes every row the engine
-        //decodes. Compilers write longer rows: hlvis pads them to 64 leaves, and the stock Opposing Force and
-        //Counter-Strike maps hold a bit for every leaf, so a run of zeros may end at the longer of the two. Within the
-        //caller's leaf capacity that stays inside its MAX_MAP_LEAFS / 8 buffers; callers decoding into rows sized by
-        //the visible leaves must clip the run.
+        const auto marks  = Count(MarkSurfaceLump, MarkSurfaceBytes);
+        const auto leaves = Count(LeafLump, LeafBytes);
+        //Mod_SetupSubmodel sizes the engine row by model 0's visible leaves. Callers decoding into
+        //that shorter row must clip a zero run crossing its end.
         const auto visibleLeaves = static_cast<size_t>(ReadInt32(Record(ModelLump, 0, ModelBytes) + ModelVisLeafsOffset));
-        const auto rowBytes      = (visibleLeaves + 7) >> 3;
-        const auto paddedBytes   = ((visibleLeaves + 63) & ~size_t(63)) >> 3;
-        const auto leafBytes     = (Count(LeafLump, LeafBytes) + 7) >> 3;
-        const auto runBytes      = paddedBytes > leafBytes ? paddedBytes : leafBytes;
+        const auto rowBytes      = (visibleLeaves + CHAR_BIT - 1) / CHAR_BIT;
+        const auto runBytes      = VisibilityRunBytes(visibleLeaves, leaves);
 
-        for (size_t i = 0; i < Count(LeafLump, LeafBytes); ++i)
+        for (size_t i = 0; i < leaves; ++i)
         {
             const auto leaf = Record(LeafLump, i, LeafBytes);
 

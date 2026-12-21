@@ -28,13 +28,15 @@ parses it, reading every field as the GoldSrc engine reads it (signed `dface_t` 
 clipnode shorts, unsigned node face, leaf mark and mark surface values): lump ranges and
 record sizes, all cross-references, embedded miptex data, the light samples
 `RecursiveLightPoint`/`R_BuildLightMap` read, every visibility row decoded as
-`CM_DecompressPVS` decodes it (row length from model 0's `visleafs`; a run may end at the
-longer compiled row, padded to 64 leaves or covering every leaf), and acyclic node and
+`CM_DecompressPVS` decodes it (row length from model 0's `visleafs`, with trailing zeros
+allowed through the compiled row), and acyclic node and
 clipnode graphs at most 1024 levels deep, with the drawing tree below node 0 unshared.
 A scan of 496 installed brush files accepted all but two the engine also refuses; the
 stock files it first rejected shaped the relaxed rules (clipping heads at the clipnode
 count, runs past the engine row, offset 0 without lighting or visibility, unterminated
 entities), as the sequence-group tail did for Studio validation.
+Sven Co-op's `opbt_7` pads the row of all leaves to a multiple of 64 leaves. SvEngine
+accepts that padding when the full row fits the caller's PVS capacity or no limit is set.
 The caller passes the lump layout (`UtilAssetsIntegrityBSPLayout`, GoldSrc or Blue Shift)
 and its PVS capacity in `UtilAssetsIntegrityCheckResult_BSP::MaxLeafs`. See
 `docs/bsp-validation.md` for the rules and what stays with the caller (WAD textures,
