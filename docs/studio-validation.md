@@ -19,6 +19,12 @@ not rejected merely for exceeding that cache capacity. Cache accesses need their
 own bounds checks in the caller. The earlier 32-texture restriction was incorrect
 and has been withdrawn.
 
+Some Counter-Strike models have extra newlines after the last texture palette.
+In both GoldSrc and SvEngine modes, `CheckStudioModel` accepts trailing bytes
+after the declared IDST length. The declared length must cover the header and
+fit in the input buffer. All model data, including the full palette and animation
+lookahead, must fit within that length. IDSQ files still require an exact length.
+
 `CheckStudioModel` ignores the sequence foot pivot fields (`numpivots` and
 `pivotindex`). The HLND engine and its Counter-Strike game DLLs never read the
 foot pivot table. Some custom Counter-Strike models store the event offset in

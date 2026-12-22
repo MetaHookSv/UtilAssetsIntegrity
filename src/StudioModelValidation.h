@@ -56,18 +56,13 @@ public:
         if (m_Header.version != 10)
             return Fail("expected studio version 10", Reason::VersionMismatch);
 
-        if (m_Header.length < sizeof(studiohdr_t) ||
-            (m_bIsSvEngine ? static_cast<size_t>(m_Header.length) > m_Size : static_cast<size_t>(m_Header.length) != m_Size))
-        {
+        if (m_Header.length < static_cast<int>(sizeof(studiohdr_t)) || static_cast<size_t>(m_Header.length) > m_Size)
             return Fail("invalid file length");
-        }
 
-        if (m_bIsSvEngine && static_cast<size_t>(m_Header.length) < m_Size)
-        {
-            m_Size           = static_cast<size_t>(m_Header.length);
-            m_Limit          = m_Size;
-            m_LookaheadLimit = m_Size;
-        }
+        //Some models have trailing bytes. Keep every read within the declared IDST data.
+        m_Size           = static_cast<size_t>(m_Header.length);
+        m_Limit          = m_Size;
+        m_LookaheadLimit = m_Size;
 
         //Header names are the source path studiomdl wrote, which may fill the field unterminated (Counter-Strike's
         //v_knife.mdl), as the original engine accepts; only names of records must be terminated.

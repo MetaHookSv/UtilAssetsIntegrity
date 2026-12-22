@@ -105,6 +105,21 @@ void CheckStudioRegressions(IUtilAssetsIntegrity& api)
     using Reason = UtilAssetsIntegrityCheckReason;
     auto valid   = StudioFixture{};
     Expect(Reason::OK, api.CheckStudioModel(valid.bytes.data(), valid.bytes.size(), nullptr), "complete model");
+    for (const bool bIsSvEngine : {false, true})
+    {
+        //Some Counter-Strike models have extra newlines after the last palette.
+        auto padded = valid;
+        padded.bytes.insert(padded.bytes.end(), {'\n', '\n', '\n', '\n'});
+        Expect(Reason::OK, api.CheckStudioModel(padded.bytes.data(), padded.bytes.size(), nullptr, bIsSvEngine), "trailing bytes after IDST data");
+
+        --padded.header.length;
+        padded.Write(0, padded.header);
+        Expect(Reason::OutOfBound, api.CheckStudioModel(padded.bytes.data(), padded.bytes.size(), nullptr, bIsSvEngine), "palette extends past declared IDST length");
+
+        auto header = MakeStudioHeader();
+        --header.length;
+        Expect(Reason::OutOfBound, api.CheckStudioModel(&header, sizeof(header), nullptr, bIsSvEngine), "IDST length smaller than header");
+    }
     {
         auto file = valid;
         auto body = file.Read<mstudiobodyparts_t>(file.header.bodypartindex);
@@ -343,14 +358,9 @@ void CheckSequenceGroups(HMODULE library, IUtilAssetsIntegrity& api)
     mainModel.Write(mainRun, static_cast<std::int16_t>((3 << 8) | 2));
     Expect(Reason::OK, api.CheckStudioModel(mainModel.bytes.data(), mainModel.bytes.size(), nullptr), "main model span longer than its sequence");
 
-    //SvEngine relaxations: trailing padding and >4 attachments (up to 64).
+    //SvEngine accepts up to 64 attachments.
     {
-        const StudioFixture valid{};
-        auto                padded = valid;
-        padded.bytes.resize(padded.bytes.size() + 16, 0);
-        Check(api.CheckStudioModel(padded.bytes.data(), padded.bytes.size(), nullptr, false) != Reason::OK, "trailing MDL padding rejected in GoldSrc");
-        Expect(Reason::OK, api.CheckStudioModel(padded.bytes.data(), padded.bytes.size(), nullptr, true), "trailing MDL padding accepted in SvEngine");
-
+        const StudioFixture                valid{};
         auto                               manyAttachments = valid;
         std::array<mstudioattachment_t, 8> attachments{};
         manyAttachments.header.numattachments  = static_cast<int>(attachments.size());
