@@ -191,8 +191,98 @@ struct BSPFixture
     }
 };
 
+void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
+{
+    using F                                   = BSPFixture;
+    using Reason                              = UtilAssetsIntegrityCheckReason;
+    constexpr auto                     layout = UtilAssetsIntegrityBSPLayout::GoldSrc;
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 2;
+
+    const auto repair = [&](const F& fixture, const F& expected, const char* scenario) {
+        auto file = fixture.Build();
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, true), "strict trigger validation");
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, false), "GoldSrc trigger validation");
+        Check(file == fixture.Build(), "strict and GoldSrc checks preserve trigger data");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Check(file == expected.Build(), "only invalid trigger fields change");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, true), "recheck repaired trigger data");
+    };
+    const auto reject = [&](const F& fixture, const char* scenario) {
+        auto file = fixture.Build();
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Check(file == fixture.Build(), "unrecognized trigger data remains untouched");
+    };
+
+    //An embedded trigger has all 256 RGB entries but an impossible count.
+    F    palette;
+    auto miptex = palette.Get<F::Miptex>(F::Textures, 0, F::MiptexOffset);
+    std::memcpy(miptex.name, "aaatrigger", sizeof("aaatrigger"));
+    palette.Set(F::Textures, miptex, 0, F::MiptexOffset);
+    constexpr size_t count = F::MiptexOffset + sizeof(F::Miptex) + F::MipBytes;
+    F                bad   = palette;
+    bad.Set(F::Textures, std::uint16_t{37095}, 0, count);
+    repair(bad, palette, "repair embedded trigger palette count");
+    auto truncated = bad;
+    truncated.lumps[F::Textures].pop_back();
+    reject(truncated, "incomplete trigger RGB palette");
+    auto unrelated = bad;
+    unrelated.Set(F::Textures, "aaatrigger2", 0, F::MiptexOffset);
+    reject(unrelated, "unrelated embedded texture");
+    auto  shared   = bad;
+    auto& textures = shared.lumps[F::Textures];
+    textures.insert(textures.begin() + F::MiptexOffset, sizeof(std::int32_t), 0);
+    constexpr std::int32_t sharedOffset = F::MiptexOffset + sizeof(std::int32_t);
+    shared.Set(F::Textures, std::int32_t{2});
+    shared.Set(F::Textures, sharedOffset, 1);
+    shared.Set(F::Textures, sharedOffset, 2);
+    reject(shared, "shared trigger texture record");
+    auto             overlap    = bad.Build();
+    constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+    std::memcpy(overlap.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                overlap.data() + sizeof(std::int32_t) + F::Textures * entryBytes, entryBytes);
+    const auto original = overlap;
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, true), "overlapping texture lump");
+    Check(original == overlap, "aliased palette remains untouched");
+
+    //The WAD trigger has no TEX_SPECIAL flag. Keep its complete world lightmap.
+    F trigger;
+    trigger.Set(F::Textures, F::Miptex{"dv_aaatrigger", F::Side, F::Side, {}}, 0, F::MiptexOffset);
+    auto model      = trigger.Get<F::Model>(F::Models);
+    model.firstFace = 1;
+    trigger.Append(F::Models, model);
+    auto face        = trigger.Get<F::Face>(F::Faces);
+    face.styles[1]   = 33;
+    face.lightOffset = F::LightBytes;
+    trigger.Append(F::Faces, face);
+    trigger.lumps[F::Lighting].resize(2 * F::LightBytes);
+    F expected       = trigger;
+    face.lightOffset = -1;
+    expected.Set(F::Faces, face, 1);
+    repair(trigger, expected, "drop incomplete WAD trigger lightmap");
+    bad = trigger;
+    bad.Set(F::Textures, "dv_aaatrigger2", 0, F::MiptexOffset);
+    reject(bad, "similar WAD name");
+    bad = trigger;
+    bad.lumps[F::Lighting].resize(F::LightBytes);
+    reject(bad, "trigger offset outside lighting");
+    bad = trigger;
+    bad.lumps[F::Lighting].resize(F::LightBytes - 1);
+    reject(bad, "world trigger lightmap");
+    bad             = trigger;
+    model.faceCount = 0;
+    bad.Set(F::Models, model, 1);
+    reject(bad, "trigger face outside the inline model");
+    bad = trigger;
+    std::memcpy(miptex.name, "dv_aaatrigger", sizeof("dv_aaatrigger"));
+    bad.Set(F::Textures, miptex, 0, F::MiptexOffset);
+    reject(bad, "embedded texture cannot qualify as a WAD trigger");
+}
+
 void CheckBSPLoading(IUtilAssetsIntegrity& api)
 {
+    CheckSvEngineTriggers(api);
+
     using F      = BSPFixture;
     using Reason = UtilAssetsIntegrityCheckReason;
     using Layout = UtilAssetsIntegrityBSPLayout;

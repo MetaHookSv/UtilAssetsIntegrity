@@ -54,7 +54,7 @@ public:
             return Fail("more leaves than the caller's PVS capacity", Reason::SizeTooLarge);
 
         if (!Geometry() ||
-            !Textures() ||
+            !Textures(loadCopy) ||
             !TexInfos() ||
             !Faces(loadCopy) ||
             !MarkSurfaces() ||
@@ -298,7 +298,7 @@ private:
 
     //Mod_LoadTextures copies an embedded miptex's palette from after its four mip levels and its color count, and
     //GL_LoadTexture reads a whole 256-color palette there. Names are used as strings, embedded or not.
-    bool Textures()
+    bool Textures(std::uint8_t* loadCopy)
     {
         const auto length = m_Lengths[TextureLump];
         if (!length)
@@ -314,6 +314,10 @@ private:
 
         m_Miptexes = static_cast<size_t>(count);
 
+        //Only repair a final embedded trigger following WAD headers. Its palette must
+        //belong to this record alone, outside the directory and every earlier texture.
+        bool   canRepairTrigger = loadCopy && m_bIsSvEngine && CanRewriteLump(TextureLump);
+        size_t headersEnd       = (m_Miptexes + 1) * sizeof(std::int32_t);
         for (size_t i = 0; i < m_Miptexes; ++i)
         {
             const auto offset = ReadInt32(base + sizeof(std::int32_t) + i * sizeof(std::int32_t));
@@ -323,10 +327,20 @@ private:
             if (offset < 0 || !Range(static_cast<size_t>(offset), 1, MiptexBytes, length))
                 return Bad("miptex outside lump");
 
-            const auto miptex = base + static_cast<size_t>(offset);
-            m_Reason          = TextureAssetValidation::Miptex(m_pData + miptex, length - offset, true, m_pResult);
+            const auto miptex   = base + static_cast<size_t>(offset);
+            const bool isolated = canRepairTrigger && i + 1 == m_Miptexes && static_cast<size_t>(offset) >= headersEnd;
+            m_Reason            = TextureAssetValidation::Miptex(m_pData + miptex, length - offset, true, m_pResult, isolated ? loadCopy + miptex : nullptr);
             if (m_Reason != Reason::OK)
                 return false;
+
+            if (!canRepairTrigger)
+                continue;
+
+            if (ReadInt32(miptex + MiptexPixelsOffset))
+                canRepairTrigger = false;
+            const auto end = static_cast<size_t>(offset) + MiptexBytes;
+            if (end > headersEnd)
+                headersEnd = end;
         }
 
         return true;
@@ -366,7 +380,8 @@ private:
     {
         None,
         Embedded,
-        SpecialWAD
+        SpecialWAD,
+        TriggerWAD
     };
 
     //Only an embedded texture is known to load. An external special texture may be missing, in which case
@@ -389,24 +404,27 @@ private:
             return Tiling::Embedded;
 
         const bool bTurbulent = name[0] == '!' || HasPrefix(name, "laser", true) || HasPrefix(name, "water", true);
-        const bool bSpecial   = (ReadInt32(texInfo + TexInfoFlagsOffset) & TexSpecial) != 0;
-        if (!bSpecial || bTurbulent)
+        const auto flags      = ReadInt32(texInfo + TexInfoFlagsOffset);
+        if (m_bIsSvEngine && !bEmbedded && !flags && !std::strcmp(name, "dv_aaatrigger"))
+            return Tiling::TriggerWAD;
+
+        if (!(flags & TexSpecial) || bTurbulent)
             return Tiling::None;
 
         return bEmbedded ? Tiling::Embedded : Tiling::SpecialWAD;
     }
 
     //Lumps can overlap in an input file. Never patch bytes that also describe the header or another lump.
-    bool CanRewriteFaces() const
+    bool CanRewriteLump(size_t lump) const
     {
-        const auto start = m_Offsets[FaceLump];
-        const auto end   = start + m_Lengths[FaceLump];
+        const auto start = m_Offsets[lump];
+        const auto end   = start + m_Lengths[lump];
         if (start < HeaderBytes)
             return false;
 
         for (size_t i = 0; i < LumpCount; ++i)
         {
-            if (i != FaceLump && m_Lengths[i] && start < m_Offsets[i] + m_Lengths[i] && m_Offsets[i] < end)
+            if (i != lump && m_Lengths[i] && start < m_Offsets[i] + m_Lengths[i] && m_Offsets[i] < end)
                 return false;
         }
         return true;
@@ -460,9 +478,26 @@ private:
         return true;
     }
 
+    //The merged maps end in a trigger brush with stale lightmap dimensions.
+    //Check its face span directly. Models() validates all model records later.
+    bool IsLastInlineModelFace(size_t face) const
+    {
+        const auto models = Count(ModelLump, ModelBytes);
+        const auto world  = m_Offsets[ModelLump];
+        if (models < 2 || ReadInt32(world + ModelFirstFaceOffset) != 0 ||
+            face < static_cast<size_t>(ReadInt32(world + ModelFaceCountOffset)))
+            return false;
+
+        const auto last  = Record(ModelLump, models - 1, ModelBytes);
+        const auto first = ReadInt32(last + ModelFirstFaceOffset);
+        const auto count = ReadInt32(last + ModelFaceCountOffset);
+        return Span(first, count, Count(FaceLump, FaceBytes)) && face >= static_cast<size_t>(first) &&
+            face - static_cast<size_t>(first) < static_cast<size_t>(count);
+    }
+
     bool Faces(std::uint8_t* loadCopy)
     {
-        const bool canNormalize = loadCopy && CanRewriteFaces();
+        const bool canNormalize = loadCopy && CanRewriteLump(FaceLump);
         const auto planes       = Count(PlaneLump, PlaneBytes);
         const auto texInfos     = Count(TexInfoLump, TexInfoBytes);
         const auto surfEdges    = Count(SurfEdgeLump, SurfEdgeBytes);
@@ -534,10 +569,12 @@ private:
             if (Range(static_cast<size_t>(lightOffset), samples, LightSample, lighting))
                 continue;
 
-            if (!normalizeWAD)
+            const bool normalizeTrigger = canNormalize && tiling == Tiling::TriggerWAD &&
+                Range(static_cast<size_t>(lightOffset), 1, LightSample, lighting) && IsLastInlineModelFace(i);
+            if (!normalizeWAD && !normalizeTrigger)
                 return Bad("light samples outside lighting");
 
-            //A single placeholder luxel cannot back a full lightmap if the WAD texture is missing.
+            //Do not expose a partial lightmap to either loader.
             const std::int32_t absent = AbsentOffset;
             std::memcpy(loadCopy + face + FaceLightOffset, &absent, sizeof(absent));
         }

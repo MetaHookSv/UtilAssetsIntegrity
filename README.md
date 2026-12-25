@@ -65,7 +65,8 @@ using the interface and do not delete the instance.
   visibility rows and the node graphs. `MaxLeafs` bounds the leaf count with the
   caller's PVS capacity. See [BSP validation](docs/bsp-validation.md).
 - `CheckAndNormalizeBSP` validates a writable copy and marks incomplete lightmaps on
-  non-turbulent special WAD faces as absent. Use the copy only on success. Deploy
+  non-turbulent special WAD faces as absent. SvEngine mode also repairs specific
+  trigger palette and lightmap records. Use the copy only on success. Deploy
   the matching DLL when calling this method.
 - `Check8bitBMP` checks for FreeImage's indexed-color classification and applies
   `MaxWidth`, `MaxHeight` and `MaxSize` when a result object is supplied.
