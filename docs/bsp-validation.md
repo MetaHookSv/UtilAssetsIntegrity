@@ -24,7 +24,18 @@ clears the flags, so an absent lightmap is required to avoid sampling past the l
 A missing miptex record cannot qualify. The loader never patches a face lump that
 overlaps the header or any other lump.
 
-Keep the original bytes for checksums. Discard the copy on failure, as some offsets
+SvEngine load copies also handle two trigger records found in merged maps.
+
+- For a final embedded 16×16 `aaatrigger` after external texture headers, replace
+  an out-of-range color count with 256 only when all four mip levels and 768 RGB
+  bytes fit. The record must follow the directory and all previous headers.
+  The texture lump must be separate from the BSP header and other lumps.
+- For a face of the last inline model outside the world face range, an external
+  `dv_aaatrigger` with zero texinfo flags can have stale lightmap dimensions.
+  Set `lightofs` to -1 only if at least one RGB sample fits but the full span
+  does not. Complete lightmaps are preserved.
+
+Keep the original bytes for checksums. Discard the copy on failure, as some fields
 may already have changed. On success pass the checked bytes to both the engine
 and renderer, taking the renderer snapshot before the engine edits the file.
 

@@ -64,7 +64,7 @@ inline Reason Fail(UtilAssetsIntegrityCheckResult* result, const char* text, Rea
     return reason;
 }
 
-inline Reason Miptex(const void* buffer, size_t size, bool allowExternal, UtilAssetsIntegrityCheckResult* result)
+inline Reason Miptex(const void* buffer, size_t size, bool allowExternal, UtilAssetsIntegrityCheckResult* result, Byte* triggerCopy = nullptr)
 {
     if (result)
         result->ReasonStr[0] = 0;
@@ -97,7 +97,17 @@ inline Reason Miptex(const void* buffer, size_t size, bool allowExternal, UtilAs
     const auto   colors       = Read<std::uint16_t>(p + cursor);
     const size_t paletteBytes = (colors < PaletteColors ? PaletteColors : colors) * 3;
     if (paletteBytes > size - cursor - sizeof(colors))
-        return Fail(result, "Miptex palette outside lump");
+    {
+        //Some SvEngine maps keep a complete trigger palette with a corrupt count.
+        //Only the isolated BSP load copy can opt in after all four mip levels have checked out.
+        constexpr unsigned      triggerSide = 16;
+        constexpr std::uint16_t fullPalette = PaletteColors;
+        if (!triggerCopy || std::strcmp(header.name, "aaatrigger") || width != triggerSide || height != triggerSide ||
+            size - cursor - sizeof(colors) < fullPalette * 3)
+            return Fail(result, "Miptex palette outside lump");
+
+        std::memcpy(triggerCopy + cursor, &fullPalette, sizeof(fullPalette));
+    }
     return Reason::OK;
 }
 

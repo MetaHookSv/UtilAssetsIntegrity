@@ -43,7 +43,7 @@ scripts\build-UtilAssetsIntegrity-x86-Debug.bat
   地图文件：lump 范围、所有交叉引用、光照采样、可见性行和节点图。`MaxLeafs` 以调用方的 PVS
   容量限制叶子数。详见 [BSP 校验](docs/bsp-validation.md)。
 - `CheckAndNormalizeBSP` 校验可写副本，将使用外部 WAD 纹理的非湍流特殊面上不完整的光照贴图标为缺失。
-  仅在校验成功后使用副本。调用该方法时需同步部署配套的 DLL。
+  SvEngine 模式还会修正特定触发器纹理的调色板计数和光照偏移。仅在校验成功后使用副本。调用该方法时需同步部署配套的 DLL。
 - `Check8bitBMP` 使用 FreeImage 的索引色分类检查图像，传入结果对象时应用
   `MaxWidth`、`MaxHeight` 和 `MaxSize` 限制。
 - `MaxSize` 指解码后的像素数量，三项限制默认为零，检查非空图像前需要设置；

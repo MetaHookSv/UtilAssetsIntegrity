@@ -108,7 +108,7 @@ public:
     virtual UtilAssetsIntegrityCheckReason CheckWADDirectory(const void* buf, size_t bufSize, UtilAssetsIntegrityCheckResult* result) = 0;
     virtual UtilAssetsIntegrityCheckReason CheckMiptex(const void* buf, size_t bufSize, UtilAssetsIntegrityCheckResult* result)       = 0;
 
-    //Opt-in loading of maps with incomplete lightmaps on special WAD faces. Pass a private, writable copy.
+    //Opt-in repair of special WAD lightmaps and SvEngine trigger data. Pass a private, writable copy.
     //Use the checked copy for all consumers on success and discard it on failure. CheckBSP remains read-only.
     virtual UtilAssetsIntegrityCheckReason CheckAndNormalizeBSP(
         void*                               copy,
