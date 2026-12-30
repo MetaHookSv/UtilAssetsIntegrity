@@ -279,9 +279,89 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
     reject(bad, "embedded texture cannot qualify as a WAD trigger");
 }
 
+void CheckUnusedLeafVisibility(IUtilAssetsIntegrity& api)
+{
+    using F      = BSPFixture;
+    using Reason = UtilAssetsIntegrityCheckReason;
+    using Layout = UtilAssetsIntegrityBSPLayout;
+
+    //The world uses leaves 0 and 1. Both leaves of the inline model point just past the last row.
+    F    f;
+    auto model         = f.Get<F::Model>(F::Models);
+    model.headNodes[0] = 1;
+    model.visLeaves    = 2;
+    f.Append(F::Models, model);
+    f.Append(F::Nodes, F::Node{0, {-3, -4}, {}, {}, 0, 1});
+    auto leaf      = f.Get<F::Leaf>(F::Leafs, 1);
+    leaf.visOffset = static_cast<std::int32_t>(f.lumps[F::Visibility].size());
+    f.Append(F::Leafs, leaf);
+    f.Append(F::Leafs, leaf);
+
+    F    expected    = f;
+    auto absent      = leaf;
+    absent.visOffset = -1;
+    expected.Set(F::Leafs, absent, 2);
+    expected.Set(F::Leafs, absent, 3);
+
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 4;
+    for (bool sv : {false, true})
+    {
+        for (auto layout : {Layout::GoldSrc, Layout::BlueShift})
+        {
+            auto file = f.Build(layout);
+            Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict unused leaf visibility");
+            Check(file == f.Build(layout), "strict check preserves leaf offsets");
+            Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), "load unused leaf visibility");
+            Check(file == expected.Build(layout), "only unused end offsets change");
+            Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck normalized visibility");
+        }
+
+        const auto reject = [&](const F& fixture, const char* scenario) {
+            auto file = fixture.Build();
+            Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), scenario);
+        };
+
+        F    bad        = f;
+        auto world      = bad.Get<F::Model>(F::Models);
+        world.visLeaves = 2;
+        bad.Set(F::Models, world);
+        reject(bad, "world row included in the visible leaf count");
+
+        bad              = f;
+        auto root        = bad.Get<F::Node>(F::Nodes);
+        root.children[0] = 1;
+        bad.Set(F::Nodes, root);
+        reject(bad, "drawing tree reaches a leaf beyond the visible leaf count");
+        bad                = f;
+        world              = f.Get<F::Model>(F::Models);
+        world.headNodes[0] = 1;
+        bad.Set(F::Models, world);
+        reject(bad, "world head outside the tree rooted at node zero");
+
+        bad          = f;
+        auto invalid = leaf;
+        ++invalid.visOffset;
+        bad.Set(F::Leafs, invalid, 2);
+        reject(bad, "unused visibility offset beyond the end");
+        bad = f;
+        bad.lumps[F::Visibility].push_back(0);
+        reject(bad, "truncated zero run in an inline leaf");
+
+        auto             alias      = f.Build();
+        constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+        std::memcpy(alias.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                    alias.data() + sizeof(std::int32_t) + F::Leafs * entryBytes, entryBytes);
+        const auto original = alias;
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, sv), "overlapping leaf lump");
+        Check(original == alias, "aliased leaves remain untouched");
+    }
+}
+
 void CheckBSPLoading(IUtilAssetsIntegrity& api)
 {
     CheckSvEngineTriggers(api);
+    CheckUnusedLeafVisibility(api);
 
     using F      = BSPFixture;
     using Reason = UtilAssetsIntegrityCheckReason;

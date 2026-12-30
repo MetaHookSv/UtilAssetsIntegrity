@@ -37,6 +37,8 @@ count, runs past the engine row, offset 0 without lighting or visibility, unterm
 entities), as the sequence-group tail did for Studio validation.
 Sven Co-op's `opbt_7` pads the row of all leaves to a multiple of 64 leaves. SvEngine
 accepts that padding when the full row fits the caller's PVS capacity or no limit is set.
+`insecure_00` points the leaves of its inline models at the end of the visibility lump.
+`CheckAndNormalizeBSP()` marks those rows absent in the load copy when the world cannot use them.
 The caller passes the lump layout (`UtilAssetsIntegrityBSPLayout`, GoldSrc or Blue Shift)
 and its PVS capacity in `UtilAssetsIntegrityCheckResult_BSP::MaxLeafs`. See
 `docs/bsp-validation.md` for the rules and what stays with the caller (WAD textures,
