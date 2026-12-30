@@ -24,6 +24,13 @@ clears the flags, so an absent lightmap is required to avoid sampling past the l
 A missing miptex record cannot qualify. The loader never patches a face lump that
 overlaps the header or any other lump.
 
+In both engine modes, some inline leaves point to the end of a nonempty
+visibility lump. The load copy sets such a `visofs` to -1 (no row) only when
+the leaf index exceeds model 0's `visleafs` and the drawing tree rooted at
+node 0 cannot reach it. This requires model 0's drawing head to be node 0
+and the leaf lump to be separate from the header and all other lumps.
+Offsets beyond the end and truncated rows still fail validation.
+
 SvEngine load copies also handle two trigger records found in merged maps.
 
 - For a final embedded 16×16 `aaatrigger` after external texture headers, replace

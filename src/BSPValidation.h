@@ -60,12 +60,18 @@ public:
             !MarkSurfaces() ||
             !Models() ||
             !Nodes() ||
-            !Leaves() ||
-            !ClipNodes() ||
-            !Trees())
+            !ClipNodes())
         {
             return m_Reason;
         }
+
+        //The drawing tree below node 0 must cover the world model before it can rule out a world leaf.
+        const bool canClearUnusedRows = loadCopy && CanRewriteLump(LeafLump) &&
+            ReadInt32(m_Offsets[ModelLump] + ModelHeadNodeOffset) == 0;
+
+        std::vector<bool> worldLeaves(Count(LeafLump, LeafBytes));
+        if (!Trees(worldLeaves) || !Leaves(canClearUnusedRows ? loadCopy : nullptr, worldLeaves))
+            return m_Reason;
 
         return Reason::OK;
     }
@@ -730,7 +736,8 @@ private:
         return paddedBytes > leafBytes ? paddedBytes : leafBytes;
     }
 
-    bool Leaves()
+    //A null loadCopy keeps every row strict. worldLeaves marks the leaves Trees reached.
+    bool Leaves(std::uint8_t* loadCopy, const std::vector<bool>& worldLeaves)
     {
         const auto marks  = Count(MarkSurfaceLump, MarkSurfaceBytes);
         const auto leaves = Count(LeafLump, LeafBytes);
@@ -768,7 +775,17 @@ private:
                 continue;
             }
 
-            if (!VisibilityRow(static_cast<size_t>(visibility), rowBytes, runBytes))
+            //Some compilers leave the next free offset on inline leaves. CM_CalcPAS reads every
+            //row through visibleLeaves, even for leaves the world drawing tree does not reach.
+            const auto offset = static_cast<size_t>(visibility);
+            if (offset == m_Lengths[VisibilityLump] && loadCopy && i > visibleLeaves && !worldLeaves[i])
+            {
+                const std::int32_t absent = AbsentOffset;
+                std::memcpy(loadCopy + leaf + LeafVisOffset, &absent, sizeof(absent));
+                continue;
+            }
+
+            if (!VisibilityRow(offset, rowBytes, runBytes))
                 return false;
         }
 
@@ -871,7 +888,8 @@ private:
         return true;
     }
 
-    bool Trees()
+    //Also marks in worldLeaves every leaf the drawing tree below node 0 reaches.
+    bool Trees(std::vector<bool>& worldLeaves)
     {
         if (!Acyclic(NodeLump, NodeBytes, NodeChildrenOffset) ||
             !Acyclic(ClipNodeLump, ClipNodeBytes, ClipChildrenOffset))
@@ -899,6 +917,8 @@ private:
                 const auto child = ReadInt16(Record(NodeLump, node, NodeBytes) + NodeChildrenOffset + side * sizeof(std::int16_t));
                 if (child >= 0)
                     pending.push_back(static_cast<size_t>(child));
+                else
+                    worldLeaves[-1 - child] = true;
             }
         }
 
