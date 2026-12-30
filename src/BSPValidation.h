@@ -66,11 +66,11 @@ public:
         }
 
         //The drawing tree below node 0 must cover the world model before it can rule out a world leaf.
-        std::vector<bool> worldLeaves;
-        if (loadCopy && CanRewriteLump(LeafLump) && ReadInt32(m_Offsets[ModelLump] + ModelHeadNodeOffset) == 0)
-            worldLeaves.resize(Count(LeafLump, LeafBytes));
+        const bool canClearUnusedRows = loadCopy && CanRewriteLump(LeafLump) &&
+            ReadInt32(m_Offsets[ModelLump] + ModelHeadNodeOffset) == 0;
 
-        if (!Trees(worldLeaves) || !Leaves(loadCopy, worldLeaves))
+        std::vector<bool> worldLeaves(Count(LeafLump, LeafBytes));
+        if (!Trees(worldLeaves) || !Leaves(canClearUnusedRows ? loadCopy : nullptr, worldLeaves))
             return m_Reason;
 
         return Reason::OK;
@@ -736,6 +736,7 @@ private:
         return paddedBytes > leafBytes ? paddedBytes : leafBytes;
     }
 
+    //A null loadCopy keeps every row strict. worldLeaves marks the leaves Trees reached.
     bool Leaves(std::uint8_t* loadCopy, const std::vector<bool>& worldLeaves)
     {
         const auto marks  = Count(MarkSurfaceLump, MarkSurfaceBytes);
@@ -777,7 +778,7 @@ private:
             //Some compilers leave the next free offset on inline leaves. CM_CalcPAS reads every
             //row through visibleLeaves, even for leaves the world drawing tree does not reach.
             const auto offset = static_cast<size_t>(visibility);
-            if (offset == m_Lengths[VisibilityLump] && i > visibleLeaves && !worldLeaves.empty() && !worldLeaves[i])
+            if (offset == m_Lengths[VisibilityLump] && loadCopy && i > visibleLeaves && !worldLeaves[i])
             {
                 const std::int32_t absent = AbsentOffset;
                 std::memcpy(loadCopy + leaf + LeafVisOffset, &absent, sizeof(absent));
@@ -887,6 +888,7 @@ private:
         return true;
     }
 
+    //Also marks in worldLeaves every leaf the drawing tree below node 0 reaches.
     bool Trees(std::vector<bool>& worldLeaves)
     {
         if (!Acyclic(NodeLump, NodeBytes, NodeChildrenOffset) ||
@@ -915,7 +917,7 @@ private:
                 const auto child = ReadInt16(Record(NodeLump, node, NodeBytes) + NodeChildrenOffset + side * sizeof(std::int16_t));
                 if (child >= 0)
                     pending.push_back(static_cast<size_t>(child));
-                else if (!worldLeaves.empty())
+                else
                     worldLeaves[-1 - child] = true;
             }
         }
