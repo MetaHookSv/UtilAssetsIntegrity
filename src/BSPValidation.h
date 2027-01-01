@@ -59,7 +59,7 @@ public:
             !Faces(loadCopy) ||
             !MarkSurfaces() ||
             !Models() ||
-            !Nodes() ||
+            !Nodes(loadCopy) ||
             !ClipNodes())
         {
             return m_Reason;
@@ -759,12 +759,13 @@ private:
     }
 
     //Children are nodes when not negative, otherwise leaf -1 - child.
-    bool Nodes()
+    bool Nodes(std::uint8_t* loadCopy)
     {
-        const auto planes = Count(PlaneLump, PlaneBytes);
-        const auto nodes  = Count(NodeLump, NodeBytes);
-        const auto leaves = Count(LeafLump, LeafBytes);
-        const auto faces  = Count(FaceLump, FaceBytes);
+        const bool canNormalize = loadCopy && CanRewriteLump(NodeLump);
+        const auto planes       = Count(PlaneLump, PlaneBytes);
+        const auto nodes        = Count(NodeLump, NodeBytes);
+        const auto leaves       = Count(LeafLump, LeafBytes);
+        const auto faces        = Count(FaceLump, FaceBytes);
 
         for (size_t i = 0; i < nodes; ++i)
         {
@@ -779,8 +780,16 @@ private:
                     return Bad("node child out of range");
             }
 
-            if (!Span(ReadUInt16(node + NodeFirstFaceOffset), ReadUInt16(node + NodeFaceCountOffset), faces))
+            const auto firstFace = ReadUInt16(node + NodeFirstFaceOffset);
+            const auto faceCount = ReadUInt16(node + NodeFaceCountOffset);
+            if (Span(firstFace, faceCount, faces))
+                continue;
+
+            //Some nodes have no faces but point past the lump. Surface queries form the pointer before the loop.
+            if (faceCount || !canNormalize)
                 return Bad("node faces out of range");
+
+            std::memset(loadCopy + node + NodeFirstFaceOffset, 0, sizeof(firstFace));
         }
 
         return true;

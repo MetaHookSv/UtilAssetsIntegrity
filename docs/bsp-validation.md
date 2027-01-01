@@ -42,8 +42,12 @@ Load copies also handle two trigger records found in merged maps, in both engine
   Set `lightofs` to -1 only if at least one RGB sample fits but the full span
   does not. Complete lightmaps are preserved.
 
-Two more repairs cover records left behind by map editing, in both engine modes.
+The following repairs also apply in both engine modes.
 
+- A node with `numfaces == 0` can have a stale `firstface` beyond the face count.
+  Clear that index to 0 because surface queries can form a pointer before checking
+  the count. An empty range starting exactly at the face count stays unchanged.
+  A nonempty range must still fit entirely in the face lump.
 - The last edge can name vertices past the vertex lump while no surface edge refers
   to it. Set both of its vertices to 0. An invalid edge that is referenced or is not
   the last one still fails.
@@ -53,7 +57,7 @@ Two more repairs cover records left behind by map editing, in both engine modes.
   must lie past the offset table and share no header with another one. This runs
   before any miptex is checked, so the usual checks read the repaired dimensions.
 
-Both require their lump to be separate from the header and all other lumps.
+Each repair requires its lump to be separate from the header and all other lumps.
 
 Keep the original bytes for checksums. Discard the copy on failure, as some fields
 may already have changed. On success pass the checked bytes to both the engine
