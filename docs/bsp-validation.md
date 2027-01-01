@@ -31,7 +31,7 @@ node 0 cannot reach it. This requires model 0's drawing head to be node 0
 and the leaf lump to be separate from the header and all other lumps.
 Offsets beyond the end and truncated rows still fail validation.
 
-SvEngine load copies also handle two trigger records found in merged maps.
+Load copies also handle two trigger records found in merged maps, in both engine modes.
 
 - For a final embedded 16×16 `aaatrigger` after external texture headers, replace
   an out-of-range color count with 256 only when all four mip levels and 768 RGB

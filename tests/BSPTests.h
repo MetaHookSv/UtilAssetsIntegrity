@@ -191,7 +191,7 @@ struct BSPFixture
     }
 };
 
-void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
+void CheckTriggers(IUtilAssetsIntegrity& api, bool sv)
 {
     using F                                   = BSPFixture;
     using Reason                              = UtilAssetsIntegrityCheckReason;
@@ -201,16 +201,15 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
 
     const auto repair = [&](const F& fixture, const F& expected, const char* scenario) {
         auto file = fixture.Build();
-        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, true), "strict trigger validation");
-        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, false), "GoldSrc trigger validation");
-        Check(file == fixture.Build(), "strict and GoldSrc checks preserve trigger data");
-        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict trigger validation");
+        Check(file == fixture.Build(), "strict check preserves trigger data");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), scenario);
         Check(file == expected.Build(), "only invalid trigger fields change");
-        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, true), "recheck repaired trigger data");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck repaired trigger data");
     };
     const auto reject = [&](const F& fixture, const char* scenario) {
         auto file = fixture.Build();
-        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), scenario);
         Check(file == fixture.Build(), "unrecognized trigger data remains untouched");
     };
 
@@ -242,7 +241,7 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
     std::memcpy(overlap.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
                 overlap.data() + sizeof(std::int32_t) + F::Textures * entryBytes, entryBytes);
     const auto original = overlap;
-    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, true), "overlapping texture lump");
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, sv), "overlapping texture lump");
     Check(original == overlap, "aliased palette remains untouched");
 
     //The WAD trigger has no TEX_SPECIAL flag. Keep its complete world lightmap.
@@ -360,7 +359,9 @@ void CheckUnusedLeafVisibility(IUtilAssetsIntegrity& api)
 
 void CheckBSPLoading(IUtilAssetsIntegrity& api)
 {
-    CheckSvEngineTriggers(api);
+    for (bool sv : {false, true})
+        CheckTriggers(api, sv);
+
     CheckUnusedLeafVisibility(api);
 
     using F      = BSPFixture;

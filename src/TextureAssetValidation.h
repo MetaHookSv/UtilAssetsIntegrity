@@ -98,7 +98,7 @@ inline Reason Miptex(const void* buffer, size_t size, bool allowExternal, UtilAs
     const size_t paletteBytes = (colors < PaletteColors ? PaletteColors : colors) * 3;
     if (paletteBytes > size - cursor - sizeof(colors))
     {
-        //Some SvEngine maps keep a complete trigger palette with a corrupt count.
+        //Some maps keep a complete trigger palette with a corrupt count.
         //Only the isolated BSP load copy can opt in after all four mip levels have checked out.
         constexpr unsigned      triggerSide = 16;
         constexpr std::uint16_t fullPalette = PaletteColors;

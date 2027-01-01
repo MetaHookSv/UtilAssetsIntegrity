@@ -67,8 +67,7 @@ using the interface and do not delete the instance.
 - `CheckAndNormalizeBSP` validates a writable copy and marks incomplete lightmaps on
   non-turbulent special WAD faces as absent. It also clears end-of-lump visibility
   offsets on leaves outside the world as described above in [BSP validation](docs/bsp-validation.md#optional-load-copy).
-  SvEngine mode also repairs specific
-  trigger palette and lightmap records. Use the copy only on success. Deploy
+  It also repairs specific trigger palette and lightmap records. Use the copy only on success. Deploy
   the matching DLL when calling this method.
 - `Check8bitBMP` checks for FreeImage's indexed-color classification and applies
   `MaxWidth`, `MaxHeight` and `MaxSize` when a result object is supplied.

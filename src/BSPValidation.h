@@ -322,7 +322,7 @@ private:
 
         //Only repair a final embedded trigger following WAD headers. Its palette must
         //belong to this record alone, outside the directory and every earlier texture.
-        bool   canRepairTrigger = loadCopy && m_bIsSvEngine && CanRewriteLump(TextureLump);
+        bool   canRepairTrigger = loadCopy && CanRewriteLump(TextureLump);
         size_t headersEnd       = (m_Miptexes + 1) * sizeof(std::int32_t);
         for (size_t i = 0; i < m_Miptexes; ++i)
         {
@@ -411,7 +411,7 @@ private:
 
         const bool bTurbulent = name[0] == '!' || HasPrefix(name, "laser", true) || HasPrefix(name, "water", true);
         const auto flags      = ReadInt32(texInfo + TexInfoFlagsOffset);
-        if (m_bIsSvEngine && !bEmbedded && !flags && !std::strcmp(name, "dv_aaatrigger"))
+        if (!bEmbedded && !flags && !std::strcmp(name, "dv_aaatrigger"))
             return Tiling::TriggerWAD;
 
         if (!(flags & TexSpecial) || bTurbulent)
