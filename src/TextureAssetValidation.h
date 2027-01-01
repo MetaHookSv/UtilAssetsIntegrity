@@ -16,6 +16,10 @@ constexpr int      MaxTextureSide = 16384;
 constexpr unsigned PaletteColors  = 256;
 constexpr size_t   MipLevels      = 4;
 
+//The embedded trigger texture whose damaged records a BSP load copy can repair, and its compiled size.
+constexpr char     TriggerName[] = "aaatrigger";
+constexpr unsigned TriggerSide   = 16;
+
 //GoldSrc little-endian disk records. Copy into aligned locals before inspecting fields.
 struct MiptexHeader
 {
@@ -98,11 +102,10 @@ inline Reason Miptex(const void* buffer, size_t size, bool allowExternal, UtilAs
     const size_t paletteBytes = (colors < PaletteColors ? PaletteColors : colors) * 3;
     if (paletteBytes > size - cursor - sizeof(colors))
     {
-        //Some SvEngine maps keep a complete trigger palette with a corrupt count.
+        //Some maps keep a complete trigger palette with a corrupt count.
         //Only the isolated BSP load copy can opt in after all four mip levels have checked out.
-        constexpr unsigned      triggerSide = 16;
         constexpr std::uint16_t fullPalette = PaletteColors;
-        if (!triggerCopy || std::strcmp(header.name, "aaatrigger") || width != triggerSide || height != triggerSide ||
+        if (!triggerCopy || std::strcmp(header.name, TriggerName) || width != TriggerSide || height != TriggerSide ||
             size - cursor - sizeof(colors) < fullPalette * 3)
             return Fail(result, "Miptex palette outside lump");
 

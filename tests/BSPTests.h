@@ -191,7 +191,7 @@ struct BSPFixture
     }
 };
 
-void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
+void CheckTriggers(IUtilAssetsIntegrity& api, bool sv)
 {
     using F                                   = BSPFixture;
     using Reason                              = UtilAssetsIntegrityCheckReason;
@@ -201,16 +201,15 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
 
     const auto repair = [&](const F& fixture, const F& expected, const char* scenario) {
         auto file = fixture.Build();
-        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, true), "strict trigger validation");
-        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, false), "GoldSrc trigger validation");
-        Check(file == fixture.Build(), "strict and GoldSrc checks preserve trigger data");
-        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict trigger validation");
+        Check(file == fixture.Build(), "strict check preserves trigger data");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), scenario);
         Check(file == expected.Build(), "only invalid trigger fields change");
-        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, true), "recheck repaired trigger data");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck repaired trigger data");
     };
     const auto reject = [&](const F& fixture, const char* scenario) {
         auto file = fixture.Build();
-        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, true), scenario);
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), scenario);
         Check(file == fixture.Build(), "unrecognized trigger data remains untouched");
     };
 
@@ -242,7 +241,7 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
     std::memcpy(overlap.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
                 overlap.data() + sizeof(std::int32_t) + F::Textures * entryBytes, entryBytes);
     const auto original = overlap;
-    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, true), "overlapping texture lump");
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, sv), "overlapping texture lump");
     Check(original == overlap, "aliased palette remains untouched");
 
     //The WAD trigger has no TEX_SPECIAL flag. Keep its complete world lightmap.
@@ -277,6 +276,139 @@ void CheckSvEngineTriggers(IUtilAssetsIntegrity& api)
     std::memcpy(miptex.name, "dv_aaatrigger", sizeof("dv_aaatrigger"));
     bad.Set(F::Textures, miptex, 0, F::MiptexOffset);
     reject(bad, "embedded texture cannot qualify as a WAD trigger");
+}
+
+void CheckTriggerDimensions(IUtilAssetsIntegrity& api, bool sv)
+{
+    using F                                   = BSPFixture;
+    using Reason                              = UtilAssetsIntegrityCheckReason;
+    constexpr auto                     layout = UtilAssetsIntegrityBSPLayout::GoldSrc;
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 2;
+
+    const auto reject = [&](const F& fixture, const char* scenario) {
+        auto file = fixture.Build();
+        Check(Reason::OK != api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), scenario);
+        Check(file == fixture.Build(), "unrecognized trigger dimensions remain untouched");
+    };
+
+    //Two embedded textures: the trigger comes first, as in sc_bunker-escape.
+    constexpr size_t recordBytes   = sizeof(F::Miptex) + F::MipBytes + sizeof(std::uint16_t) + F::PaletteBytes;
+    constexpr size_t triggerOffset = 3 * sizeof(std::int32_t);
+    constexpr size_t otherOffset   = triggerOffset + recordBytes;
+    constexpr size_t countOffset   = triggerOffset + sizeof(F::Miptex) + F::MipBytes;
+    constexpr int    claimedSide   = 4 * F::Side;
+
+    F          expected;
+    const auto source = expected.lumps[F::Textures];
+    auto&      lump   = expected.lumps[F::Textures];
+    lump.assign(triggerOffset, 0);
+    for (int i = 0; i < 2; ++i)
+        lump.insert(lump.end(), source.begin() + F::MiptexOffset, source.end());
+    expected.Set(F::Textures, std::int32_t{2});
+    expected.Set(F::Textures, static_cast<std::int32_t>(triggerOffset), 1);
+    expected.Set(F::Textures, static_cast<std::int32_t>(otherOffset), 2);
+    auto trigger = expected.Get<F::Miptex>(F::Textures, 0, triggerOffset);
+    std::memcpy(trigger.name, "aaatrigger", sizeof("aaatrigger"));
+    expected.Set(F::Textures, trigger, 0, triggerOffset);
+
+    F broken      = expected;
+    trigger.width = trigger.height = claimedSide;
+    broken.Set(F::Textures, trigger, 0, triggerOffset);
+
+    auto file = broken.Build();
+    Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict trigger dimensions");
+    Check(file == broken.Build(), "strict check preserves trigger dimensions");
+    Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), "repair trigger dimensions");
+    Check(file == expected.Build(), "only the trigger dimensions change");
+    Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck repaired trigger dimensions");
+
+    F    bad     = broken;
+    auto renamed = trigger;
+    std::memcpy(renamed.name, "aaatrigger2", sizeof("aaatrigger2"));
+    bad.Set(F::Textures, renamed, 0, triggerOffset);
+    reject(bad, "dimensions of an unrelated texture");
+
+    bad          = broken;
+    auto shifted = trigger;
+    ++shifted.offsets[3];
+    bad.Set(F::Textures, shifted, 0, triggerOffset);
+    reject(bad, "trigger mip offsets of another layout");
+
+    bad = broken;
+    bad.Set(F::Textures, static_cast<std::uint16_t>(F::PaletteColors - 1), 0, countOffset);
+    reject(bad, "trigger without a full palette count");
+
+    //The next record starts on the last palette byte.
+    bad = broken;
+    bad.lumps[F::Textures].erase(bad.lumps[F::Textures].begin() + otherOffset - 1);
+    bad.Set(F::Textures, static_cast<std::int32_t>(otherOffset - 1), 2);
+    reject(bad, "trigger palette shared with the next texture");
+
+    bad = broken;
+    bad.Set(F::Textures, static_cast<std::int32_t>(triggerOffset), 2);
+    reject(bad, "shared trigger record");
+
+    auto             overlap    = broken.Build();
+    constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+    std::memcpy(overlap.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                overlap.data() + sizeof(std::int32_t) + F::Textures * entryBytes, entryBytes);
+    const auto original = overlap;
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(overlap.data(), overlap.size(), layout, &result, sv), "overlapping trigger dimensions");
+    Check(original == overlap, "aliased trigger dimensions remain untouched");
+}
+
+void CheckUnusedEdge(IUtilAssetsIntegrity& api, bool sv)
+{
+    using F      = BSPFixture;
+    using Reason = UtilAssetsIntegrityCheckReason;
+    using Layout = UtilAssetsIntegrityBSPLayout;
+
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 2;
+
+    //Like sc_l4d_nomercy01, the last edge names the vertex count twice and no surface edge uses it.
+    F          expected;
+    const auto unused   = static_cast<std::int32_t>(expected.lumps[F::Edges].size() / sizeof(F::Edge));
+    const auto vertices = static_cast<std::uint16_t>(expected.lumps[F::Vertexes].size() / sizeof(float[3]));
+    F          broken   = expected;
+    expected.Append(F::Edges, F::Edge{{0, 0}});
+    broken.Append(F::Edges, F::Edge{{vertices, vertices}});
+
+    for (auto layout : {Layout::GoldSrc, Layout::BlueShift})
+    {
+        auto file = broken.Build(layout);
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict unused edge");
+        Check(file == broken.Build(layout), "strict check preserves the unused edge");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), "clear unused edge");
+        Check(file == expected.Build(layout), "only the unused edge changes");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck cleared edge");
+    }
+
+    const auto reject = [&](const F& fixture, const char* scenario) {
+        auto file = fixture.Build();
+        Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), scenario);
+        Check(file == fixture.Build(), "other invalid edges remain untouched");
+    };
+
+    for (const auto reference : {unused, -unused})
+    {
+        F bad = broken;
+        bad.Append(F::SurfEdges, reference);
+        reject(bad, "referenced edge past the vertices");
+    }
+
+    F bad = broken;
+    bad.Append(F::Edges, F::Edge{{0, 0}});
+    reject(bad, "unused edge before the last one");
+
+    auto             alias      = broken.Build();
+    constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+    std::memcpy(alias.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                alias.data() + sizeof(std::int32_t) + F::Edges * entryBytes, entryBytes);
+    const auto original = alias;
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, sv), "overlapping edge lump");
+    Check(original == alias, "aliased edges remain untouched");
 }
 
 void CheckUnusedLeafVisibility(IUtilAssetsIntegrity& api)
@@ -360,7 +492,13 @@ void CheckUnusedLeafVisibility(IUtilAssetsIntegrity& api)
 
 void CheckBSPLoading(IUtilAssetsIntegrity& api)
 {
-    CheckSvEngineTriggers(api);
+    for (bool sv : {false, true})
+    {
+        CheckTriggers(api, sv);
+        CheckTriggerDimensions(api, sv);
+        CheckUnusedEdge(api, sv);
+    }
+
     CheckUnusedLeafVisibility(api);
 
     using F      = BSPFixture;

@@ -31,7 +31,7 @@ node 0 cannot reach it. This requires model 0's drawing head to be node 0
 and the leaf lump to be separate from the header and all other lumps.
 Offsets beyond the end and truncated rows still fail validation.
 
-SvEngine load copies also handle two trigger records found in merged maps.
+Load copies also handle two trigger records found in merged maps, in both engine modes.
 
 - For a final embedded 16×16 `aaatrigger` after external texture headers, replace
   an out-of-range color count with 256 only when all four mip levels and 768 RGB
@@ -41,6 +41,19 @@ SvEngine load copies also handle two trigger records found in merged maps.
   `dv_aaatrigger` with zero texinfo flags can have stale lightmap dimensions.
   Set `lightofs` to -1 only if at least one RGB sample fits but the full span
   does not. Complete lightmaps are preserved.
+
+Two more repairs cover records left behind by map editing, in both engine modes.
+
+- The last edge can name vertices past the vertex lump while no surface edge refers
+  to it. Set both of its vertices to 0. An invalid edge that is referenced or is not
+  the last one still fails.
+- An embedded `aaatrigger` can claim other dimensions than the 16×16 it was packed
+  with. Set them to 16×16 only when its four mip offsets match that size, its color
+  count is 256, and the mip levels and palette fit before the next miptex. The record
+  must lie past the offset table and share no header with another one. This runs
+  before any miptex is checked, so the usual checks read the repaired dimensions.
+
+Both require their lump to be separate from the header and all other lumps.
 
 Keep the original bytes for checksums. Discard the copy on failure, as some fields
 may already have changed. On success pass the checked bytes to both the engine
