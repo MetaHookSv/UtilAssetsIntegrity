@@ -434,6 +434,24 @@ private:
         return span;
     }
 
+    //Whether span, after covered frames of a channel, ends on the sequence's last frame and can count one frame more.
+    static bool IsExtendableLastSpan(const mstudioanimvalue_t& span, int covered, int numframes)
+    {
+        const bool bEndsSequence = covered + span.num.total == numframes;
+        const bool bCountFits    = span.num.total < UCHAR_MAX;
+        return bEndsSequence && bCountFits;
+    }
+
+    //Lets the span at offset hold its last value for a frame past the sequence, so that the animators do not read the
+    //following span at the sequence's last frame.
+    mstudioanimvalue_t ExtendByOneFrame(byte* loadCopy, size_t offset, mstudioanimvalue_t span)
+    {
+        ++span.num.total;
+        std::memcpy(loadCopy + offset, &span, sizeof(span));
+        m_bRepaired = true;
+        return span;
+    }
+
     //Check all six channels and blends. Span headers advance monotonically, and every value read by interpolation
     //is bounded, including the following span's first sample at the last frame of a run.
     bool Animation(const mstudioseqdesc_t& seq, int bones, byte* loadCopy = nullptr)
@@ -478,10 +496,14 @@ private:
                     if (!Range(offset, size_t(span.num.valid) + 1, sizeof(mstudioanimvalue_t), m_Limit))
                         return Bad("animation samples outside file");
 
-                    if (covered + span.num.total <= seq.numframes &&
-                        !Range(offset, size_t(span.num.valid) + 3, sizeof(mstudioanimvalue_t), m_LookaheadLimit))
+                    const bool bReadsNextSpan  = covered + span.num.total <= seq.numframes;
+                    const bool bNextSampleKept = Range(offset, size_t(span.num.valid) + 3, sizeof(mstudioanimvalue_t), m_LookaheadLimit);
+                    if (bReadsNextSpan && !bNextSampleKept)
                     {
-                        return Bad("animation interpolation lookahead outside file");
+                        if (!loadCopy || !IsExtendableLastSpan(span, covered, seq.numframes))
+                            return Bad("animation interpolation lookahead outside file");
+
+                        span = ExtendByOneFrame(loadCopy, offset, span);
                     }
 
                     covered += span.num.total;

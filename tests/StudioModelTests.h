@@ -294,9 +294,9 @@ void CheckStudioRegressions(IUtilAssetsIntegrity& api)
     VirtualFree(pages, 0, MEM_RELEASE);
 }
 
-//A model whose first animation channel starts with the given words, in a sequence of numframes. The last word is also
+//A model whose given animation channel starts with the given words, in a sequence of numframes. The last word is also
 //the last one of the kept structure.
-StudioFixture MakeAnimatedModel(const std::vector<std::int16_t>& words, int numframes, int& runOffset)
+StudioFixture MakeAnimatedModel(const std::vector<std::int16_t>& words, int numframes, int& runOffset, int channel = 0)
 {
     StudioFixture file;
     runOffset = file.header.texturedataindex;
@@ -308,7 +308,7 @@ StudioFixture MakeAnimatedModel(const std::vector<std::int16_t>& words, int numf
     file.Write(file.header.seqindex, sequence);
 
     mstudioanim_t animation{};
-    animation.offset[0] = static_cast<unsigned short>(runOffset - sequence.animindex);
+    animation.offset[channel] = static_cast<unsigned short>(runOffset - sequence.animindex);
     file.Write(sequence.animindex, animation);
     return file;
 }
@@ -316,6 +316,70 @@ StudioFixture MakeAnimatedModel(const std::vector<std::int16_t>& words, int numf
 constexpr std::int16_t MakeSpan(int valid, int total)
 {
     return static_cast<std::int16_t>((total << 8) | valid);
+}
+
+//A last span right at the end of the kept structure, past which the animators read at the sequence's last frame.
+void CheckStudioLookaheadNormalization(IUtilAssetsIntegrity& api)
+{
+    using Reason                = UtilAssetsIntegrityCheckReason;
+    constexpr int maxSpanFrames = 255;
+    constexpr int zRotation     = 5;
+    const auto    firstSpan     = MakeSpan(2, 2);
+    const int     secondSpan    = 3 * static_cast<int>(sizeof(std::int16_t));
+    int           runOffset     = 0;
+
+    struct Repair
+    {
+        const char*               name;
+        std::vector<std::int16_t> words;
+        int                       numframes;
+        int                       spanOffset;
+        std::int16_t              repairedSpan;
+    };
+
+    const Repair repairs[] = {
+        {"held sample of a whole sequence", {MakeSpan(1, 26), 30}, 26, 0, MakeSpan(1, 27)},
+        {"sequence of one frame", {MakeSpan(1, 1), 30}, 1, 0, MakeSpan(1, 2)},
+        {"span with a sample for each frame", {firstSpan, 10, 20}, 2, 0, MakeSpan(2, 3)},
+        {"span after another one", {firstSpan, 10, 20, MakeSpan(1, 2), 30}, 4, secondSpan, MakeSpan(1, 3)},
+        {"structure that ends inside the lookahead", {MakeSpan(1, 26), 30, 0}, 26, 0, MakeSpan(1, 27)},
+        {"largest count that can be extended", {MakeSpan(1, maxSpanFrames - 1), 30}, maxSpanFrames - 1, 0, MakeSpan(1, maxSpanFrames)},
+        {"lost frame count at the end of the structure", {firstSpan, 10, 20, MakeSpan(244, 0), 30}, 4, secondSpan, MakeSpan(1, 3)},
+    };
+
+    for (const bool bIsSvEngine : {false, true})
+    {
+        const auto normalize = [&](StudioFixture& file) {
+            return api.CheckAndNormalizeStudioModel(file.bytes.data(), file.bytes.size(), nullptr, bIsSvEngine);
+        };
+        const auto check = [&](const StudioFixture& file) {
+            return api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr, bIsSvEngine);
+        };
+        const auto refuse = [&](const std::vector<std::int16_t>& words, int numframes, const char* name) {
+            auto       file     = MakeAnimatedModel(words, numframes, runOffset);
+            const auto original = file.bytes;
+            Expect(Reason::OutOfBound, normalize(file), name);
+            Check(file.bytes == original, "refused lookahead is not rewritten");
+        };
+
+        for (const auto& repair : repairs)
+        {
+            for (const int channel : {0, zRotation})
+            {
+                auto file     = MakeAnimatedModel(repair.words, repair.numframes, runOffset, channel);
+                auto expected = file;
+                expected.Write(runOffset + repair.spanOffset, repair.repairedSpan);
+                Expect(Reason::OutOfBound, check(file), repair.name);
+                Expect(Reason::OK, normalize(file), repair.name);
+                Check(file.bytes == expected.bytes, repair.name);
+                Expect(Reason::OK, check(file), repair.name);
+            }
+        }
+
+        refuse({MakeSpan(1, maxSpanFrames), 30}, maxSpanFrames, "lookahead past a span with the largest count");
+        refuse({MakeSpan(2, 4), 10}, 4, "last span with a sample outside the kept structure");
+        refuse({firstSpan, 10, 20}, 4, "channel that ends before its sequence");
+    }
 }
 
 void CheckStudioNormalization(IUtilAssetsIntegrity& api)
