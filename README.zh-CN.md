@@ -44,7 +44,7 @@ scripts\build-UtilAssetsIntegrity-x86-Debug.bat
   容量限制叶子数。详见 [BSP 校验](docs/bsp-validation.md)。
 - `CheckAndNormalizeBSP` 校验可写副本，将使用外部 WAD 纹理的非湍流特殊面上不完整的光照贴图标为缺失。
   两种引擎模式都可将世界模型不使用且指向可见性数据末尾的叶子偏移改为 `-1`，详见[加载副本](docs/bsp-validation.md#optional-load-copy)。
-  同时修正特定触发器纹理的调色板计数和光照偏移。仅在校验成功后使用副本。调用该方法时需同步部署配套的 DLL。
+  同时修正特定触发器纹理的尺寸、调色板计数和光照偏移，以及没有面引用的末尾无效边。仅在校验成功后使用副本。调用该方法时需同步部署配套的 DLL。
 - `Check8bitBMP` 使用 FreeImage 的索引色分类检查图像，传入结果对象时应用
   `MaxWidth`、`MaxHeight` 和 `MaxSize` 限制。
 - `MaxSize` 指解码后的像素数量，三项限制默认为零，检查非空图像前需要设置；

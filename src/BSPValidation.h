@@ -53,7 +53,7 @@ public:
         if (m_pResult && Count(LeafLump, LeafBytes) > m_pResult->MaxLeafs)
             return Fail("more leaves than the caller's PVS capacity", Reason::SizeTooLarge);
 
-        if (!Geometry() ||
+        if (!Geometry(loadCopy) ||
             !Textures(loadCopy) ||
             !TexInfos() ||
             !Faces(loadCopy) ||
@@ -115,6 +115,7 @@ private:
     static constexpr size_t NodeFirstFaceOffset  = 20;
     static constexpr size_t NodeFaceCountOffset  = 22;
     static constexpr size_t ClipChildrenOffset   = 4;
+    static constexpr size_t MiptexWidthOffset    = 16;
     static constexpr size_t MiptexPixelsOffset   = 24;
     static constexpr size_t TexInfoMiptexOffset  = 32;
     static constexpr size_t TexInfoFlagsOffset   = 36;
@@ -269,7 +270,27 @@ private:
         return Reason::OK;
     }
 
-    bool Geometry()
+    bool IsEdgeReferenced(size_t edge) const
+    {
+        for (size_t i = 0; i < Count(SurfEdgeLump, SurfEdgeBytes); ++i)
+        {
+            const std::int64_t reference = ReadInt32(Record(SurfEdgeLump, i, SurfEdgeBytes));
+            if (static_cast<std::uint64_t>(reference < 0 ? -reference : reference) == edge)
+                return true;
+        }
+
+        return false;
+    }
+
+    //Some edited maps end in an edge no face uses, whose vertices lie past the vertex lump. The engine loads every edge
+    //but only follows those the surface edges name, so a load copy can point this one at vertex 0.
+    bool CanClearEdge(size_t edge) const
+    {
+        const bool bLast = edge + 1 == Count(EdgeLump, EdgeBytes);
+        return bLast && m_Lengths[VertexLump] && CanRewriteLump(EdgeLump) && !IsEdgeReferenced(edge);
+    }
+
+    bool Geometry(std::uint8_t* loadCopy)
     {
         for (size_t i = 0; i < Count(PlaneLump, PlaneBytes); ++i)
         {
@@ -288,8 +309,13 @@ private:
         for (size_t i = 0; i < edges; ++i)
         {
             const auto offset = Record(EdgeLump, i, EdgeBytes);
-            if (ReadUInt16(offset) >= vertices || ReadUInt16(offset + sizeof(std::uint16_t)) >= vertices)
+            if (ReadUInt16(offset) < vertices && ReadUInt16(offset + sizeof(std::uint16_t)) < vertices)
+                continue;
+
+            if (!loadCopy || !CanClearEdge(i))
                 return Bad("edge vertex out of range");
+
+            std::memset(loadCopy + offset, 0, EdgeBytes);
         }
 
         for (size_t i = 0; i < Count(SurfEdgeLump, SurfEdgeBytes); ++i)
@@ -300,6 +326,80 @@ private:
         }
 
         return true;
+    }
+
+    //Bytes from the miptex at offset to the next one or the end of the lump, or 0 when the record is not its own: it
+    //starts inside the offset table or another header, or shares its offset.
+    size_t ExclusiveMiptexBytes(size_t index, size_t offset) const
+    {
+        const auto table = m_Offsets[TextureLump] + sizeof(std::int32_t);
+        if (offset < (m_Miptexes + 1) * sizeof(std::int32_t))
+            return 0;
+
+        size_t end = m_Lengths[TextureLump];
+        for (size_t i = 0; i < m_Miptexes; ++i)
+        {
+            const auto other = ReadInt32(table + i * sizeof(std::int32_t));
+            if (i == index || other < 0)
+                continue;
+
+            const auto start = static_cast<size_t>(other);
+            if (start <= offset && offset - start < MiptexBytes)
+                return 0;
+
+            if (start > offset && start < end)
+                end = start;
+        }
+
+        return end - offset;
+    }
+
+    //Whether the record holds a complete TriggerSide square aaatrigger, whatever dimensions its header claims.
+    bool IsPackedTrigger(size_t miptex, size_t recordBytes) const
+    {
+        using namespace TextureAssetValidation;
+
+        if (recordBytes < sizeof(MiptexHeader))
+            return false;
+
+        const auto header = Read<MiptexHeader>(miptex);
+        if (std::strncmp(header.name, TriggerName, sizeof(header.name)))
+            return false;
+
+        size_t cursor = sizeof(header);
+        size_t pixels = TriggerSide * TriggerSide;
+        for (const auto offset : header.offsets)
+        {
+            if (offset != cursor)
+                return false;
+
+            cursor += pixels;
+            pixels /= 4;
+        }
+
+        constexpr size_t paletteBytes = PaletteColors * 3;
+        return recordBytes >= cursor + sizeof(std::uint16_t) + paletteBytes && ReadUInt16(miptex + cursor) == PaletteColors;
+    }
+
+    //Some edited maps keep a 16x16 aaatrigger under a header that claims another size. Mod_LoadTextures finds the
+    //palette by the dimensions, so restore those the record was packed with. Textures() checks the result.
+    void RepairTriggerDimensions(std::uint8_t* loadCopy)
+    {
+        const auto base   = m_Offsets[TextureLump];
+        const auto length = m_Lengths[TextureLump];
+        for (size_t i = 0; i < m_Miptexes; ++i)
+        {
+            const auto offset = ReadInt32(base + sizeof(std::int32_t) + i * sizeof(std::int32_t));
+            if (offset < 0 || static_cast<size_t>(offset) >= length)
+                continue;
+
+            const auto miptex = base + static_cast<size_t>(offset);
+            if (!IsPackedTrigger(miptex, ExclusiveMiptexBytes(i, static_cast<size_t>(offset))))
+                continue;
+
+            const std::uint32_t dimensions[] = {TextureAssetValidation::TriggerSide, TextureAssetValidation::TriggerSide};
+            std::memcpy(loadCopy + miptex + MiptexWidthOffset, dimensions, sizeof(dimensions));
+        }
     }
 
     //Mod_LoadTextures copies an embedded miptex's palette from after its four mip levels and its color count, and
@@ -320,9 +420,14 @@ private:
 
         m_Miptexes = static_cast<size_t>(count);
 
-        //Only repair a final embedded trigger following WAD headers. Its palette must
+        //Repair dimensions before any record is checked, so that every check below reads the final bytes.
+        const bool canRewrite = loadCopy && CanRewriteLump(TextureLump);
+        if (canRewrite)
+            RepairTriggerDimensions(loadCopy);
+
+        //Only repair the palette of a final embedded trigger following WAD headers. Its palette must
         //belong to this record alone, outside the directory and every earlier texture.
-        bool   canRepairTrigger = loadCopy && CanRewriteLump(TextureLump);
+        bool   canRepairTrigger = canRewrite;
         size_t headersEnd       = (m_Miptexes + 1) * sizeof(std::int32_t);
         for (size_t i = 0; i < m_Miptexes; ++i)
         {

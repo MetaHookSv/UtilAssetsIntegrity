@@ -108,7 +108,7 @@ public:
     virtual UtilAssetsIntegrityCheckReason CheckWADDirectory(const void* buf, size_t bufSize, UtilAssetsIntegrityCheckResult* result) = 0;
     virtual UtilAssetsIntegrityCheckReason CheckMiptex(const void* buf, size_t bufSize, UtilAssetsIntegrityCheckResult* result)       = 0;
 
-    //Opt-in repair of special WAD lightmaps, unused leaf visibility offsets and trigger data.
+    //Opt-in repair of special WAD lightmaps, unused leaf visibility offsets, an unused last edge and trigger data.
     //Pass a private, writable copy.
     //Use the checked copy for all consumers on success and discard it on failure. CheckBSP remains read-only.
     virtual UtilAssetsIntegrityCheckReason CheckAndNormalizeBSP(

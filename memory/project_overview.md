@@ -39,6 +39,8 @@ Sven Co-op's `opbt_7` pads the row of all leaves to a multiple of 64 leaves. SvE
 accepts that padding when the full row fits the caller's PVS capacity or no limit is set.
 `insecure_00` points the leaves of its inline models at the end of the visibility lump.
 `CheckAndNormalizeBSP()` marks those rows absent in the load copy when the world cannot use them.
+It also clears an unused last edge past the vertices (`sc_l4d_nomercy01`) and restores the
+dimensions of a 16x16 `aaatrigger` (`sc_bunker-escape`). No load copy repair depends on the engine mode.
 The caller passes the lump layout (`UtilAssetsIntegrityBSPLayout`, GoldSrc or Blue Shift)
 and its PVS capacity in `UtilAssetsIntegrityCheckResult_BSP::MaxLeafs`. See
 `docs/bsp-validation.md` for the rules and what stays with the caller (WAD textures,
