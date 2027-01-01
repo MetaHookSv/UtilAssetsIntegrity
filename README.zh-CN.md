@@ -36,6 +36,8 @@ scripts\build-UtilAssetsIntegrity-x86-Debug.bat
 返回对象由 DLL 持有，使用期间保持 DLL 已加载，不要删除该对象。
 
 - `CheckStudioModel` 检查原有 IDST/IDSQ、版本 10 的模型格式。
+- `CheckAndNormalizeStudioModel` 对可写副本做同样的检查，并修复丢失帧数的最后一段动画，详见
+  [加载副本](docs/studio-validation.md#optional-load-copy)。仅在校验成功后使用副本。调用该方法时需同步部署配套的 DLL。
 - `CheckStudioSequenceGroup` 依据主模型检查 IDSQ 文件的动画数据。原版序列组文件需要
   最后一帧的插值前瞻读取越过文件末尾，因此允许其最多越过
   `UTIL_ASSETS_INTEGRITY_SEQUENCE_GROUP_TAIL_BYTES` 字节；对序列组做动画的调用方需在数据后保留同样多的零字节。

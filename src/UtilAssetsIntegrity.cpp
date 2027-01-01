@@ -132,6 +132,20 @@ public:
     {
         return CBSPValidation(copy, size, layout, result, bIsSvEngine).Check(static_cast<std::uint8_t*>(copy));
     }
+
+    UtilAssetsIntegrityCheckReason CheckAndNormalizeStudioModel(
+        void*                                       copy,
+        size_t                                      size,
+        UtilAssetsIntegrityCheckResult_StudioModel* result,
+        bool                                        bIsSvEngine) noexcept override
+    {
+        CStudioModelValidation validation(copy, size, result, bIsSvEngine);
+        const auto             reason = validation.Check(static_cast<byte*>(copy));
+        if (reason != UtilAssetsIntegrityCheckReason::OK || !validation.IsRepaired())
+            return reason;
+
+        return CheckStudioModel(copy, size, result, bIsSvEngine);
+    }
 };
 
 EXPOSE_SINGLE_INTERFACE(CUtilAssetsIntegrity, IUtilAssetsIntegrity, UTIL_ASSETS_INTEGRITY_INTERFACE_VERSION);

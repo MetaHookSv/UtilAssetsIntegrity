@@ -56,6 +56,10 @@ factory. The returned instance is a singleton owned by the DLL. Keep it loaded w
 using the interface and do not delete the instance.
 
 - `CheckStudioModel` accepts the existing IDST/IDSQ model formats, version 10.
+- `CheckAndNormalizeStudioModel` does the same on a writable copy and repairs a last
+  animation span that lost its frame count; see
+  [the load copy](docs/studio-validation.md#optional-load-copy). Use the copy only on
+  success. Deploy the matching DLL when calling this method.
 - `CheckStudioSequenceGroup` checks an IDSQ file's animation against its main model.
   It accepts the last frame's interpolation read up to
   `UTIL_ASSETS_INTEGRITY_SEQUENCE_GROUP_TAIL_BYTES` past the group, as stock group

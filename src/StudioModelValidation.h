@@ -34,7 +34,9 @@ public:
             m_pResult->ReasonStr[0] = 0;
     }
 
-    Reason Check()
+    //With a loadCopy, which must be the checked bytes, repairs defects of animation spans in it. The repairs can change
+    //records checked before them: when IsRepaired() afterwards, accept the copy only after checking it again.
+    Reason Check(byte* loadCopy = nullptr)
     {
         if (!m_pData || m_Size < sizeof(std::uint32_t))
             return Fail("truncated model signature", Reason::SizeTooSmall);
@@ -84,7 +86,7 @@ public:
         if (!Textures() ||
             !Bones() ||
             !Bodies() ||
-            !Sequences() ||
+            !Sequences(loadCopy) ||
             !HitboxesAndAttachments() ||
             !Transitions())
         {
@@ -92,6 +94,11 @@ public:
         }
 
         return Reason::OK;
+    }
+
+    bool IsRepaired() const
+    {
+        return m_bRepaired;
     }
 
     //The engine may supply its cached, texture-patched main header: only validated structural tables are read here.
@@ -408,9 +415,28 @@ private:
         return true;
     }
 
+    //Whether span, after covered frames of a channel in valid spans, is a last span that has lost its frame count.
+    static bool IsRepairableLastSpan(const mstudioanimvalue_t& span, int covered, int numframes)
+    {
+        const bool bLostCount   = span.num.valid && !span.num.total;
+        const bool bFitsOneSpan = numframes - covered <= UCHAR_MAX;
+        return bLostCount && covered > 0 && bFitsOneSpan;
+    }
+
+    //Lets the span at offset hold its first sample for the given number of frames.
+    mstudioanimvalue_t HoldFirstSample(byte* loadCopy, size_t offset, int frames)
+    {
+        mstudioanimvalue_t span{};
+        span.num.valid = 1;
+        span.num.total = static_cast<byte>(frames);
+        std::memcpy(loadCopy + offset, &span, sizeof(span));
+        m_bRepaired = true;
+        return span;
+    }
+
     //Check all six channels and blends. Span headers advance monotonically, and every value read by interpolation
     //is bounded, including the following span's first sample at the last frame of a run.
-    bool Animation(const mstudioseqdesc_t& seq, int bones)
+    bool Animation(const mstudioseqdesc_t& seq, int bones, byte* loadCopy = nullptr)
     {
         if (seq.numframes <= 0 ||
             seq.numframes > MaxFrames ||
@@ -442,7 +468,10 @@ private:
                     if (!Work() || !Range(offset, 1, sizeof(mstudioanimvalue_t), m_Limit))
                         return Bad("animation span header outside file");
 
-                    const auto span = Read<mstudioanimvalue_t>(offset);
+                    auto span = Read<mstudioanimvalue_t>(offset);
+                    if (loadCopy && IsRepairableLastSpan(span, covered, seq.numframes))
+                        span = HoldFirstSample(loadCopy, offset, seq.numframes - covered);
+
                     if (!span.num.total || !span.num.valid || span.num.valid > span.num.total)
                         return Bad("invalid animation span counts");
 
@@ -464,7 +493,7 @@ private:
         return true;
     }
 
-    bool Sequences()
+    bool Sequences(byte* loadCopy)
     {
         const auto& h = m_Header;
         if (!Table(h.seqindex, h.numseq, sizeof(mstudioseqdesc_t), SequencesLimit) ||
@@ -508,7 +537,7 @@ private:
                     return Bad("unterminated event options");
             }
 
-            if (seq.seqgroup == 0 && !Animation(seq, h.numbones))
+            if (seq.seqgroup == 0 && !Animation(seq, h.numbones, loadCopy))
                 return false;
 
             if (seq.entrynode < 0 ||
@@ -579,4 +608,5 @@ private:
     //Where interpolation reads may end: m_Limit, or past it by the tail callers keep after a sequence group.
     size_t m_LookaheadLimit;
     bool   m_bIsSvEngine;
+    bool   m_bRepaired{};
 };
