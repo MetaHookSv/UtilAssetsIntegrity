@@ -117,6 +117,15 @@ public:
         UtilAssetsIntegrityBSPLayout        layout,
         UtilAssetsIntegrityCheckResult_BSP* result,
         bool                                bIsSvEngine) noexcept = 0;
+
+    //Opt-in repair of a main model's last animation span that lost its frame count: it holds its first sample for the
+    //remaining frames. Takes the formats of CheckStudioModel, which remains read-only. Pass a private, writable copy,
+    //use it for all consumers on success and discard it on failure.
+    virtual UtilAssetsIntegrityCheckReason CheckAndNormalizeStudioModel(
+        void*                                       copy,
+        size_t                                      size,
+        UtilAssetsIntegrityCheckResult_StudioModel* result,
+        bool                                        bIsSvEngine) noexcept = 0;
 };
 
 //The interface is published only through EXPOSE_SINGLE_INTERFACE; callers resolve

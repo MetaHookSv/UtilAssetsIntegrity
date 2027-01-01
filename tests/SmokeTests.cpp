@@ -208,6 +208,7 @@ int wmain(int argc, wchar_t** argv)
         Check(returnCode == IFACE_FAILED, "unknown interface failure code");
         CheckStudioModels(*api);
         CheckStudioRegressions(*api);
+        CheckStudioNormalization(*api);
         CheckSequenceGroups(library.handle, *api);
         CheckBmps(*api);
         CheckBSPs(*api);

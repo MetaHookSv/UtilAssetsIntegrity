@@ -59,6 +59,26 @@ group's bytes; the samples themselves must still lie inside the file. Callers th
 animate a group must keep that many zeroed bytes after it. Main models keep no such
 tail and stay checked against their kept structure.
 
+## Optional load copy
+
+`IUtilAssetsIntegrity::CheckAndNormalizeStudioModel` takes a private writable copy of a
+file `CheckStudioModel` takes and repairs one defect in it. `CheckStudioModel` remains
+read-only and refuses the file.
+
+The `scientist.mdl` of Opposing Force has an animation channel (sequence `of1_a1_cpr2`,
+bone `Bip02 Head`, Z rotation) whose last span has the counts `valid = 244`, `total = 0`.
+GoldSrc's animators step past such a span by its samples and read unrelated data. The
+load copy gives the span one sample and the remaining frames of the sequence, so it holds
+the sample stored after the counts. This applies only to a span with samples but no
+frames, after at least one valid span of the channel, with at most 255 frames left.
+Other malformed spans are refused, also in sequence group files, which the method does
+not repair.
+
+A repaired copy is checked again in full, as the span may share its bytes with a record
+checked before it.
+
+## Tests
+
 `tests/StudioModelTests.h` exercises the corrected cases through the real DLL, including
 a string ending at a PAGE_NOACCESS guard page and malformed external RLE channels.
 Both x86 build scripts run these regressions and the existing BMP tests against build

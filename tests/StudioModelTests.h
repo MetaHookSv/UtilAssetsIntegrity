@@ -294,6 +294,100 @@ void CheckStudioRegressions(IUtilAssetsIntegrity& api)
     VirtualFree(pages, 0, MEM_RELEASE);
 }
 
+//A model whose first animation channel starts with the given words, in a sequence of numframes. The last word is also
+//the last one of the kept structure.
+StudioFixture MakeAnimatedModel(const std::vector<std::int16_t>& words, int numframes, int& runOffset)
+{
+    StudioFixture file;
+    runOffset = file.header.texturedataindex;
+    for (const auto word : words)
+        file.AppendStructure(word);
+
+    auto sequence      = file.Read<mstudioseqdesc_t>(file.header.seqindex);
+    sequence.numframes = numframes;
+    file.Write(file.header.seqindex, sequence);
+
+    mstudioanim_t animation{};
+    animation.offset[0] = static_cast<unsigned short>(runOffset - sequence.animindex);
+    file.Write(sequence.animindex, animation);
+    return file;
+}
+
+constexpr std::int16_t MakeSpan(int valid, int total)
+{
+    return static_cast<std::int16_t>((total << 8) | valid);
+}
+
+void CheckStudioNormalization(IUtilAssetsIntegrity& api)
+{
+    using Reason                  = UtilAssetsIntegrityCheckReason;
+    constexpr int firstSpanFrames = 2;
+    constexpr int firstSpanWords  = 3;
+    constexpr int maxSpanFrames   = 255;
+    const auto    firstSpan       = MakeSpan(2, firstSpanFrames);
+    const auto    lostCount       = MakeSpan(244, 0);
+    const int     lostCountOffset = firstSpanWords * static_cast<int>(sizeof(std::int16_t));
+    int           runOffset       = 0;
+
+    for (const bool bIsSvEngine : {false, true})
+    {
+        const auto normalize = [&](StudioFixture& file) {
+            return api.CheckAndNormalizeStudioModel(file.bytes.data(), file.bytes.size(), nullptr, bIsSvEngine);
+        };
+        const auto refuse = [&](const std::vector<std::int16_t>& words, int numframes, const char* name) {
+            auto       file     = MakeAnimatedModel(words, numframes, runOffset);
+            const auto original = file.bytes;
+            Expect(Reason::OutOfBound, normalize(file), name);
+            Check(file.bytes == original, "refused span is not rewritten");
+        };
+
+        auto       valid         = MakeAnimatedModel({firstSpan, 10, 20, firstSpan, 30, 40, 0, 0}, 4, runOffset);
+        const auto validOriginal = valid.bytes;
+        Expect(Reason::OK, normalize(valid), "valid model in a load copy");
+        Check(valid.bytes == validOriginal, "valid model is not rewritten");
+
+        //Opposing Force's scientist.mdl: the last of a channel's spans has a frame count of zero.
+        for (const int remaining : {1, 2, maxSpanFrames})
+        {
+            auto file     = MakeAnimatedModel({firstSpan, 10, 20, lostCount, 30, 40, 50}, firstSpanFrames + remaining, runOffset);
+            auto expected = file;
+            expected.Write(runOffset + lostCountOffset, MakeSpan(1, remaining));
+            Expect(Reason::OutOfBound, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr, bIsSvEngine), "read-only check refuses a lost frame count");
+            Expect(Reason::OK, normalize(file), "lost frame count of a last span");
+            Check(file.bytes == expected.bytes, "last span holds its first sample");
+            Expect(Reason::OK, api.CheckStudioModel(file.bytes.data(), file.bytes.size(), nullptr, bIsSvEngine), "repaired copy passes the read-only check");
+        }
+
+        refuse({firstSpan, 10, 20, lostCount, 30, 40, 50}, firstSpanFrames + maxSpanFrames + 1, "more frames than one span holds");
+        refuse({lostCount, 10, 20, 30}, firstSpanFrames, "lost frame count of a first span");
+        refuse({firstSpan, 10, 20, MakeSpan(0, 0), 30, 40, 50}, 4, "last span without samples and frames");
+        refuse({firstSpan, 10, 20, MakeSpan(3, 2), 30, 40, 50}, 4, "last span with more samples than frames");
+
+        auto truncated = MakeAnimatedModel({firstSpan, 10, 20, lostCount}, 4, runOffset);
+        Expect(Reason::OutOfBound, normalize(truncated), "held sample outside the kept structure");
+
+        //The lost count is also vertex 1 of a triangle, which is checked before the repair.
+        StudioFixture shared;
+        const auto    body         = shared.Read<mstudiobodyparts_t>(shared.header.bodypartindex);
+        const auto    model        = shared.Read<mstudiomodel_t>(body.modelindex);
+        const auto    mesh         = shared.Read<mstudiomesh_t>(model.meshindex);
+        constexpr int textureSWord = 3;
+        const int     sharedRun    = mesh.triindex + textureSWord * static_cast<int>(sizeof(std::int16_t));
+        auto          sequence     = shared.Read<mstudioseqdesc_t>(shared.header.seqindex);
+        mstudioanim_t animation{};
+        sequence.numframes  = 4;
+        animation.offset[0] = static_cast<unsigned short>(sharedRun - sequence.animindex);
+        shared.Write(sharedRun, MakeSpan(1, 2));
+        shared.Write(shared.header.seqindex, sequence);
+        shared.Write(sequence.animindex, animation);
+        Expect(Reason::OutOfBound, normalize(shared), "repair that damages a triangle");
+    }
+
+    UtilAssetsIntegrityCheckResult_StudioModel result;
+    Expect(Reason::SizeTooSmall, api.CheckAndNormalizeStudioModel(nullptr, 0, &result, false), "empty load copy");
+    Check(result.ReasonStr[0] != 0, "empty load copy diagnostic");
+}
+
 void CheckSequenceGroups(HMODULE library, IUtilAssetsIntegrity& api)
 {
     using Reason = UtilAssetsIntegrityCheckReason;
