@@ -209,6 +209,7 @@ int wmain(int argc, wchar_t** argv)
         CheckStudioModels(*api);
         CheckStudioRegressions(*api);
         CheckStudioNormalization(*api);
+        CheckStudioLookaheadNormalization(*api);
         CheckSequenceGroups(library.handle, *api);
         CheckBmps(*api);
         CheckBSPs(*api);

@@ -23,8 +23,9 @@ Half-Life group file needs; callers that animate a group keep that many zeroed b
 after it, and main models stay checked strictly.
 
 `CheckAndNormalizeStudioModel()`, the last method of the interface, repairs a last animation
-span without a frame count (Opposing Force's `scientist.mdl`) in the caller's copy and
-checks a repaired copy again in full. See `docs/studio-validation.md`.
+span without a frame count (Opposing Force's `scientist.mdl`), or one whose interpolation
+lookahead alone leaves the kept structure, in the caller's copy and checks a repaired
+copy again in full. See `docs/studio-validation.md`.
 
 BSP brush files are checked by `CheckBSP()`, appended after `CheckStudioSequenceGroup()`
 and implemented in `src/BSPValidation.h`. It validates a version 30 file before an engine

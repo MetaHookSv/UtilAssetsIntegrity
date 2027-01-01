@@ -57,12 +57,12 @@ sample, up to two `mstudioanimvalue_t` short. `CheckStudioSequenceGroup()` there
 accepts that read up to `UTIL_ASSETS_INTEGRITY_SEQUENCE_GROUP_TAIL_BYTES` (4) past the
 group's bytes; the samples themselves must still lie inside the file. Callers that
 animate a group must keep that many zeroed bytes after it. Main models keep no such
-tail and stay checked against their kept structure.
+tail and stay checked against their kept structure; the load copy below avoids the read.
 
 ## Optional load copy
 
 `IUtilAssetsIntegrity::CheckAndNormalizeStudioModel` takes a private writable copy of a
-file `CheckStudioModel` takes and repairs one defect in it. `CheckStudioModel` remains
+file `CheckStudioModel` takes and repairs two defects in it. `CheckStudioModel` remains
 read-only and refuses the file.
 
 The `scientist.mdl` of Opposing Force has an animation channel (sequence `of1_a1_cpr2`,
@@ -73,6 +73,14 @@ the sample stored after the counts. This applies only to a span with samples but
 frames, after at least one valid span of the channel, with at most 255 frames left.
 Other malformed spans are refused, also in sequence group files, which the method does
 not repair.
+
+Some custom player models end their kept structure with the last span of a channel, so
+the lookahead at the sequence's last frame reads up to 4 bytes past it, into the texture
+pixels that engines leave out of their cache. The load copy adds one to the frame count
+of that span. The animators then hold its last value instead of reading the following
+span, and as the lookahead has no weight at that frame, the animation does not change.
+This applies only when all samples are inside the kept structure and the span ends on the
+sequence's last frame. A span of 255 frames cannot count one more and stays refused.
 
 A repaired copy is checked again in full, as the span may share its bytes with a record
 checked before it.
