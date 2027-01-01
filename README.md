@@ -67,9 +67,9 @@ using the interface and do not delete the instance.
 - `CheckAndNormalizeBSP` validates a writable copy and marks incomplete lightmaps on
   non-turbulent special WAD faces as absent. It also clears end-of-lump visibility
   offsets on leaves outside the world as described above in [BSP validation](docs/bsp-validation.md#optional-load-copy).
-  It also repairs specific trigger
-  texture and lightmap records and an invalid last edge that no face uses. Use the copy only on success. Deploy
-  the matching DLL when calling this method.
+  It clears out-of-range face offsets on nodes with no faces and repairs specific
+  trigger texture and lightmap records and an invalid last edge that no face uses.
+  Use the copy only on success. Deploy the matching DLL when calling this method.
 - `Check8bitBMP` checks for FreeImage's indexed-color classification and applies
   `MaxWidth`, `MaxHeight` and `MaxSize` when a result object is supplied.
 - `MaxSize` is the decoded pixel count, not the input file size. All three limits

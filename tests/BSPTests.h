@@ -411,6 +411,52 @@ void CheckUnusedEdge(IUtilAssetsIntegrity& api, bool sv)
     Check(original == alias, "aliased edges remain untouched");
 }
 
+void CheckEmptyNodeFaces(IUtilAssetsIntegrity& api, bool sv)
+{
+    using F      = BSPFixture;
+    using Reason = UtilAssetsIntegrityCheckReason;
+    using Layout = UtilAssetsIntegrityBSPLayout;
+
+    UtilAssetsIntegrityCheckResult_BSP result;
+    result.MaxLeafs = 2;
+
+    F          expected;
+    const auto faces = static_cast<std::uint16_t>(expected.lumps[F::Faces].size() / sizeof(F::Face));
+    auto       root  = expected.Get<F::Node>(F::Nodes);
+    root.faceCount   = 0;
+    root.children[0] = 1;
+    expected.Set(F::Nodes, root);
+    //An empty range at the end of the lump is already valid and must stay unchanged.
+    expected.Append(F::Nodes, F::Node{0, {-1, -2}, {}, {}, faces, 0});
+
+    F broken       = expected;
+    root.firstFace = faces + 1;
+    broken.Set(F::Nodes, root);
+    for (auto layout : {Layout::GoldSrc, Layout::BlueShift})
+    {
+        auto file = broken.Build(layout);
+        Expect(Reason::OutOfBound, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "strict empty node face range");
+        Check(file == broken.Build(layout), "strict check preserves the empty node");
+        Expect(Reason::OK, api.CheckAndNormalizeBSP(file.data(), file.size(), layout, &result, sv), "clear unused node face offset");
+        Check(file == expected.Build(layout), "only the out-of-range empty node offset changes");
+        Expect(Reason::OK, api.CheckBSP(file.data(), file.size(), layout, &result, sv), "recheck cleared node face offset");
+    }
+
+    auto             alias      = broken.Build();
+    constexpr size_t entryBytes = 2 * sizeof(std::int32_t);
+    std::memcpy(alias.data() + sizeof(std::int32_t) + F::Entities * entryBytes,
+                alias.data() + sizeof(std::int32_t) + F::Nodes * entryBytes, entryBytes);
+    const auto original = alias;
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(alias.data(), alias.size(), Layout::GoldSrc, &result, sv), "overlapping node lump");
+    Check(original == alias, "aliased nodes remain untouched");
+
+    root.faceCount = 1;
+    broken.Set(F::Nodes, root);
+    auto file = broken.Build();
+    Expect(Reason::OutOfBound, api.CheckAndNormalizeBSP(file.data(), file.size(), Layout::GoldSrc, &result, sv), "nonempty node past the faces");
+    Check(file == broken.Build(), "invalid nonempty node remains untouched");
+}
+
 void CheckUnusedLeafVisibility(IUtilAssetsIntegrity& api)
 {
     using F      = BSPFixture;
@@ -497,6 +543,7 @@ void CheckBSPLoading(IUtilAssetsIntegrity& api)
         CheckTriggers(api, sv);
         CheckTriggerDimensions(api, sv);
         CheckUnusedEdge(api, sv);
+        CheckEmptyNodeFaces(api, sv);
     }
 
     CheckUnusedLeafVisibility(api);
