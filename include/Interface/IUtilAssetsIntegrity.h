@@ -120,8 +120,8 @@ public:
 
     //Opt-in repair of a main model's last animation spans. One that lost its frame count holds its first sample for the
     //remaining frames. One at the end of the kept structure, past which the last frame's interpolation would read,
-    //counts one frame more, which leaves the animation unchanged. Takes the formats of CheckStudioModel, which remains read-only. Pass a private, writable copy,
-    //use it for all consumers on success and discard it on failure.
+    //counts one frame more, which leaves the animation unchanged. Takes the formats of CheckStudioModel, which remains
+    //read-only. Pass a private, writable copy, use it for all consumers on success and discard it on failure.
     virtual UtilAssetsIntegrityCheckReason CheckAndNormalizeStudioModel(
         void*                                       copy,
         size_t                                      size,
